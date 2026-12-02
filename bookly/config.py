@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 
 PACKAGE_DIR = Path(__file__).parent
-DATA_PATH = PACKAGE_DIR / "data" / "orders.json"
+DATA_PATH = PACKAGE_DIR / "data" / "seed.json"
 KNOWLEDGE_DIR = PACKAGE_DIR / "knowledge"
 PROCEDURES_DIR = PACKAGE_DIR / "procedures"
 

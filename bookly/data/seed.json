@@ -1,0 +1,162 @@
+{
+  "_comment": "Bookly mock data, split by the system that would own it in a real company. Each system refers to customers by customer_id; only accounts knows emails. Dates are relative to the demo clock BOOKLY_TODAY=2026-12-02. Money is integer cents. supabase/seed.sql is generated from this file (scripts/build_seed_sql.py); edit here, not there.",
+
+  "accounts": {
+    "customers": [
+      {"customer_id": "CUS-001", "name": "Maya Chen", "email": "maya.chen@example.com", "status": "active", "created_at": "2024-02-11",
+       "_scenario": "Main demo customer: one order in every state"},
+      {"customer_id": "CUS-002", "name": "Jordan Patel", "email": "jordan.patel@example.com", "status": "active", "created_at": "2025-06-30",
+       "_scenario": "Ebook in a mixed order; a late shipment they already wrote in about"},
+      {"customer_id": "CUS-003", "name": "Alex Kim", "email": "alex.kim@example.com", "status": "active", "created_at": "2025-09-03",
+       "_scenario": "A second customer, for the 'can't see someone else's order' checks"},
+      {"customer_id": "CUS-004", "name": "Sam Rivera", "email": "sam.rivera@example.com", "status": "active", "created_at": "2024-05-02",
+       "_scenario": "Changed email in March 2026; an old order was placed under the old address"},
+      {"customer_id": "CUS-005", "name": "Priya Nair", "email": "priya.nair@example.com", "status": "active", "created_at": "2025-01-15",
+       "_scenario": "Personal account of a person with two accounts; one item already returned"},
+      {"customer_id": "CUS-006", "name": "Priya Nair", "email": "priya@example.org", "status": "active", "created_at": "2026-04-08",
+       "_scenario": "Work account of the same person. The agent must not merge accounts; a human does"}
+    ],
+    "email_history": [
+      {"customer_id": "CUS-004", "email": "samr@example.net", "valid_from": "2024-05-02", "valid_to": "2026-03-10"},
+      {"customer_id": "CUS-004", "email": "sam.rivera@example.com", "valid_from": "2026-03-10", "valid_to": null}
+    ],
+    "password_resets": []
+  },
+
+  "orders": {
+    "orders": [
+      {"order_id": "BK-1001", "customer_id": "CUS-001", "email_at_purchase": "maya.chen@example.com", "status": "shipped", "placed_at": "2026-11-26", "shipping_cents": 499,
+       "_scenario": "In transit, on time"},
+      {"order_id": "BK-1002", "customer_id": "CUS-001", "email_at_purchase": "maya.chen@example.com", "status": "delivered", "placed_at": "2026-11-14", "shipping_cents": 0,
+       "_scenario": "Delivered 12 days ago, three items, all returnable"},
+      {"order_id": "BK-1003", "customer_id": "CUS-001", "email_at_purchase": "maya.chen@example.com", "status": "delivered", "placed_at": "2026-10-14", "shipping_cents": 499,
+       "_scenario": "Delivered 43 days ago, past the 30-day return window"},
+      {"order_id": "BK-1004", "customer_id": "CUS-001", "email_at_purchase": "maya.chen@example.com", "status": "processing", "placed_at": "2026-12-01", "shipping_cents": 0,
+       "_scenario": "Not shipped yet, can be cancelled"},
+      {"order_id": "BK-2001", "customer_id": "CUS-002", "email_at_purchase": "jordan.patel@example.com", "status": "delivered", "placed_at": "2026-11-21", "shipping_cents": 0,
+       "_scenario": "Ebook (not returnable) plus a hardcover (returnable)"},
+      {"order_id": "BK-2002", "customer_id": "CUS-002", "email_at_purchase": "jordan.patel@example.com", "status": "shipped", "placed_at": "2026-11-09", "shipping_cents": 499,
+       "_scenario": "Estimated 2026-11-17, tracking stopped on 11-14: 11 business days late"},
+      {"order_id": "BK-3001", "customer_id": "CUS-003", "email_at_purchase": "alex.kim@example.com", "status": "delivered", "placed_at": "2026-11-24", "shipping_cents": 0,
+       "_scenario": "Simple delivered order for a second customer"},
+      {"order_id": "BK-4001", "customer_id": "CUS-004", "email_at_purchase": "samr@example.net", "status": "delivered", "placed_at": "2025-12-08", "shipping_cents": 499,
+       "_scenario": "Placed under Sam's old email a year ago"},
+      {"order_id": "BK-4002", "customer_id": "CUS-004", "email_at_purchase": "sam.rivera@example.com", "status": "shipped", "placed_at": "2026-11-27", "shipping_cents": 499,
+       "_scenario": "Recent order under Sam's current email, arriving tomorrow"},
+      {"order_id": "BK-5001", "customer_id": "CUS-005", "email_at_purchase": "priya.nair@example.com", "status": "delivered", "placed_at": "2026-11-14", "shipping_cents": 499,
+       "_scenario": "Hardcover already returned; the ebook can't be. Nothing left to return"},
+      {"order_id": "BK-6001", "customer_id": "CUS-006", "email_at_purchase": "priya@example.org", "status": "processing", "placed_at": "2026-12-02", "shipping_cents": 0,
+       "_scenario": "Priya's work account; can be cancelled"},
+      {"order_id": "BK-7001", "customer_id": null, "email_at_purchase": "lee.morgan@example.com", "status": "delivered", "placed_at": "2026-11-19", "shipping_cents": 499,
+       "_scenario": "Guest checkout: an order with no account behind it"}
+    ],
+    "order_items": [
+      {"order_id": "BK-1001", "sku": "HC-LKA-01", "title": "The Lighthouse Keeper's Atlas", "format": "hardcover", "qty": 1, "unit_price_cents": 2700},
+      {"order_id": "BK-1002", "sku": "HC-SAS-02", "title": "Salt and Signal", "format": "hardcover", "qty": 1, "unit_price_cents": 2800},
+      {"order_id": "BK-1002", "sku": "PB-FGQ-03", "title": "A Field Guide to Quiet Places", "format": "paperback", "qty": 1, "unit_price_cents": 1800},
+      {"order_id": "BK-1002", "sku": "HC-CDA-04", "title": "The Cartographer's Daughter", "format": "hardcover", "qty": 1, "unit_price_cents": 3200},
+      {"order_id": "BK-1003", "sku": "PB-WTR-05", "title": "Winter Tides", "format": "paperback", "qty": 1, "unit_price_cents": 1600},
+      {"order_id": "BK-1004", "sku": "HC-GLS-06", "title": "Glass Orchard", "format": "hardcover", "qty": 1, "unit_price_cents": 3000},
+      {"order_id": "BK-1004", "sku": "PB-MNR-07", "title": "Small Hours at the Mill", "format": "paperback", "qty": 1, "unit_price_cents": 1500},
+      {"order_id": "BK-2001", "sku": "EB-NLW-08", "title": "Northern Lights Over Water", "format": "ebook", "qty": 1, "unit_price_cents": 1299},
+      {"order_id": "BK-2001", "sku": "HC-ORL-09", "title": "The Orchard Ledger", "format": "hardcover", "qty": 1, "unit_price_cents": 2600},
+      {"order_id": "BK-2002", "sku": "PB-RVR-10", "title": "River Without a Map", "format": "paperback", "qty": 1, "unit_price_cents": 1900},
+      {"order_id": "BK-3001", "sku": "HC-BEE-11", "title": "Bees of the Long Valley", "format": "hardcover", "qty": 1, "unit_price_cents": 3400},
+      {"order_id": "BK-3001", "sku": "PB-FOX-12", "title": "The Fox at Fenwick Lane", "format": "paperback", "qty": 1, "unit_price_cents": 1400},
+      {"order_id": "BK-4001", "sku": "PB-OWL-13", "title": "Owls of the Upper Meadow", "format": "paperback", "qty": 1, "unit_price_cents": 1700},
+      {"order_id": "BK-4002", "sku": "HC-TDB-14", "title": "Tide Tables for Beginners", "format": "hardcover", "qty": 1, "unit_price_cents": 2900},
+      {"order_id": "BK-5001", "sku": "HC-WLD-15", "title": "The Willow Door", "format": "hardcover", "qty": 1, "unit_price_cents": 2500},
+      {"order_id": "BK-5001", "sku": "EB-SPR-16", "title": "Spring Comes Twice", "format": "ebook", "qty": 1, "unit_price_cents": 999},
+      {"order_id": "BK-6001", "sku": "HC-DQR-17", "title": "Designing Quiet Rooms", "format": "hardcover", "qty": 1, "unit_price_cents": 4200},
+      {"order_id": "BK-7001", "sku": "PB-LMS-18", "title": "Lemon Season", "format": "paperback", "qty": 1, "unit_price_cents": 1500}
+    ],
+    "payments": [
+      {"payment_id": "PAY-1001", "order_id": "BK-1001", "method": "visa", "last4": "4242", "amount_cents": 3199, "status": "captured", "created_at": "2026-11-26"},
+      {"payment_id": "PAY-1002", "order_id": "BK-1002", "method": "visa", "last4": "4242", "amount_cents": 7800, "status": "captured", "created_at": "2026-11-14"},
+      {"payment_id": "PAY-1003", "order_id": "BK-1003", "method": "visa", "last4": "4242", "amount_cents": 2099, "status": "captured", "created_at": "2026-10-14"},
+      {"payment_id": "PAY-1004", "order_id": "BK-1004", "method": "visa", "last4": "4242", "amount_cents": 4500, "status": "authorized", "created_at": "2026-12-01"},
+      {"payment_id": "PAY-2001", "order_id": "BK-2001", "method": "mastercard", "last4": "5454", "amount_cents": 3899, "status": "captured", "created_at": "2026-11-21"},
+      {"payment_id": "PAY-2002", "order_id": "BK-2002", "method": "mastercard", "last4": "5454", "amount_cents": 2399, "status": "captured", "created_at": "2026-11-09"},
+      {"payment_id": "PAY-3001", "order_id": "BK-3001", "method": "amex", "last4": "0005", "amount_cents": 4800, "status": "captured", "created_at": "2026-11-24"},
+      {"payment_id": "PAY-4001", "order_id": "BK-4001", "method": "visa", "last4": "1881", "amount_cents": 2199, "status": "captured", "created_at": "2025-12-08"},
+      {"payment_id": "PAY-4002", "order_id": "BK-4002", "method": "visa", "last4": "1881", "amount_cents": 3399, "status": "captured", "created_at": "2026-11-27"},
+      {"payment_id": "PAY-5001", "order_id": "BK-5001", "method": "visa", "last4": "7310", "amount_cents": 3998, "status": "captured", "created_at": "2026-11-14"},
+      {"payment_id": "PAY-6001", "order_id": "BK-6001", "method": "amex", "last4": "3007", "amount_cents": 4200, "status": "authorized", "created_at": "2026-12-02"},
+      {"payment_id": "PAY-7001", "order_id": "BK-7001", "method": "discover", "last4": "1117", "amount_cents": 1999, "status": "captured", "created_at": "2026-11-19"}
+    ],
+    "refunds": [
+      {"refund_id": "REF-5001-1", "order_id": "BK-5001", "source": "return", "source_id": "RMA-5001-1", "amount_cents": 2500, "status": "issued", "created_at": "2026-11-28"}
+    ]
+  },
+
+  "shipping": {
+    "shipments": [
+      {"shipment_id": "SHP-1001", "order_id": "BK-1001", "carrier": "UPS", "tracking_number": "1Z84X2W70391025566", "status": "in_transit", "shipped_at": "2026-11-28", "estimated_delivery": "2026-12-04", "delivered_at": null},
+      {"shipment_id": "SHP-1002", "order_id": "BK-1002", "carrier": "UPS", "tracking_number": "1Z84X2W70391019823", "status": "delivered", "shipped_at": "2026-11-16", "estimated_delivery": "2026-11-20", "delivered_at": "2026-11-20"},
+      {"shipment_id": "SHP-1003", "order_id": "BK-1003", "carrier": "USPS", "tracking_number": "9400111899223344556677", "status": "delivered", "shipped_at": "2026-10-16", "estimated_delivery": "2026-10-20", "delivered_at": "2026-10-20"},
+      {"shipment_id": "SHP-2001", "order_id": "BK-2001", "carrier": "FedEx", "tracking_number": "784512369014", "status": "delivered", "shipped_at": "2026-11-22", "estimated_delivery": "2026-11-25", "delivered_at": "2026-11-25"},
+      {"shipment_id": "SHP-2002", "order_id": "BK-2002", "carrier": "USPS", "tracking_number": "9400111899228877665544", "status": "in_transit", "shipped_at": "2026-11-11", "estimated_delivery": "2026-11-17", "delivered_at": null},
+      {"shipment_id": "SHP-3001", "order_id": "BK-3001", "carrier": "UPS", "tracking_number": "1Z84X2W70391033341", "status": "delivered", "shipped_at": "2026-11-25", "estimated_delivery": "2026-11-30", "delivered_at": "2026-11-30"},
+      {"shipment_id": "SHP-4001", "order_id": "BK-4001", "carrier": "USPS", "tracking_number": "9400111899221122334455", "status": "delivered", "shipped_at": "2025-12-09", "estimated_delivery": "2025-12-12", "delivered_at": "2025-12-12"},
+      {"shipment_id": "SHP-4002", "order_id": "BK-4002", "carrier": "UPS", "tracking_number": "1Z84X2W70391040012", "status": "in_transit", "shipped_at": "2026-11-30", "estimated_delivery": "2026-12-03", "delivered_at": null},
+      {"shipment_id": "SHP-5001", "order_id": "BK-5001", "carrier": "UPS", "tracking_number": "1Z84X2W70391051177", "status": "delivered", "shipped_at": "2026-11-16", "estimated_delivery": "2026-11-18", "delivered_at": "2026-11-18"},
+      {"shipment_id": "SHP-7001", "order_id": "BK-7001", "carrier": "FedEx", "tracking_number": "784512369771", "status": "delivered", "shipped_at": "2026-11-20", "estimated_delivery": "2026-11-24", "delivered_at": "2026-11-24"}
+    ],
+    "tracking_events": [
+      {"shipment_id": "SHP-1001", "occurred_at": "2026-11-28T16:05:00Z", "code": "picked_up", "location": "Columbus, OH", "description": "Picked up by UPS"},
+      {"shipment_id": "SHP-1001", "occurred_at": "2026-11-30T09:40:00Z", "code": "in_transit", "location": "Louisville, KY", "description": "Departed UPS facility"},
+      {"shipment_id": "SHP-1001", "occurred_at": "2026-12-01T22:15:00Z", "code": "in_transit", "location": "Denver, CO", "description": "Arrived at UPS facility"},
+
+      {"shipment_id": "SHP-1002", "occurred_at": "2026-11-16T15:20:00Z", "code": "picked_up", "location": "Columbus, OH", "description": "Picked up by UPS"},
+      {"shipment_id": "SHP-1002", "occurred_at": "2026-11-18T11:02:00Z", "code": "in_transit", "location": "Louisville, KY", "description": "Departed UPS facility"},
+      {"shipment_id": "SHP-1002", "occurred_at": "2026-11-20T08:30:00Z", "code": "out_for_delivery", "location": "Boulder, CO", "description": "Out for delivery"},
+      {"shipment_id": "SHP-1002", "occurred_at": "2026-11-20T17:48:00Z", "code": "delivered", "location": "Boulder, CO", "description": "Delivered, left at front door"},
+
+      {"shipment_id": "SHP-1003", "occurred_at": "2026-10-16T14:00:00Z", "code": "picked_up", "location": "Columbus, OH", "description": "Accepted at USPS origin facility"},
+      {"shipment_id": "SHP-1003", "occurred_at": "2026-10-20T15:12:00Z", "code": "delivered", "location": "Boulder, CO", "description": "Delivered, in mailbox"},
+
+      {"shipment_id": "SHP-2001", "occurred_at": "2026-11-22T13:30:00Z", "code": "picked_up", "location": "Columbus, OH", "description": "Picked up by FedEx"},
+      {"shipment_id": "SHP-2001", "occurred_at": "2026-11-25T19:05:00Z", "code": "delivered", "location": "Austin, TX", "description": "Delivered, signed for by J. PATEL"},
+
+      {"shipment_id": "SHP-2002", "occurred_at": "2026-11-11T14:45:00Z", "code": "picked_up", "location": "Columbus, OH", "description": "Accepted at USPS origin facility"},
+      {"shipment_id": "SHP-2002", "occurred_at": "2026-11-12T23:10:00Z", "code": "in_transit", "location": "Indianapolis, IN", "description": "Arrived at USPS regional facility"},
+      {"shipment_id": "SHP-2002", "occurred_at": "2026-11-14T06:25:00Z", "code": "in_transit", "location": "Memphis, TN", "description": "Departed USPS regional facility"},
+
+      {"shipment_id": "SHP-3001", "occurred_at": "2026-11-25T16:40:00Z", "code": "picked_up", "location": "Columbus, OH", "description": "Picked up by UPS"},
+      {"shipment_id": "SHP-3001", "occurred_at": "2026-11-30T18:22:00Z", "code": "delivered", "location": "Seattle, WA", "description": "Delivered, handed to resident"},
+
+      {"shipment_id": "SHP-4001", "occurred_at": "2025-12-09T14:10:00Z", "code": "picked_up", "location": "Columbus, OH", "description": "Accepted at USPS origin facility"},
+      {"shipment_id": "SHP-4001", "occurred_at": "2025-12-12T16:55:00Z", "code": "delivered", "location": "Portland, OR", "description": "Delivered, in mailbox"},
+
+      {"shipment_id": "SHP-4002", "occurred_at": "2026-11-30T15:35:00Z", "code": "picked_up", "location": "Columbus, OH", "description": "Picked up by UPS"},
+      {"shipment_id": "SHP-4002", "occurred_at": "2026-12-02T04:50:00Z", "code": "in_transit", "location": "Sacramento, CA", "description": "Arrived at UPS facility"},
+
+      {"shipment_id": "SHP-5001", "occurred_at": "2026-11-16T15:00:00Z", "code": "picked_up", "location": "Columbus, OH", "description": "Picked up by UPS"},
+      {"shipment_id": "SHP-5001", "occurred_at": "2026-11-18T17:30:00Z", "code": "delivered", "location": "Chicago, IL", "description": "Delivered, left with building front desk"},
+
+      {"shipment_id": "SHP-7001", "occurred_at": "2026-11-20T13:15:00Z", "code": "picked_up", "location": "Columbus, OH", "description": "Picked up by FedEx"},
+      {"shipment_id": "SHP-7001", "occurred_at": "2026-11-24T20:02:00Z", "code": "delivered", "location": "Denver, CO", "description": "Delivered, left at front door"}
+    ]
+  },
+
+  "returns": {
+    "returns": [
+      {"return_id": "RMA-5001-1", "order_id": "BK-5001", "customer_id": "CUS-005", "status": "refunded", "reason": "Gift duplicate", "created_at": "2026-11-21", "received_at": "2026-11-26"}
+    ],
+    "return_items": [
+      {"return_id": "RMA-5001-1", "order_id": "BK-5001", "sku": "HC-WLD-15", "qty": 1}
+    ]
+  },
+
+  "support": {
+    "tickets": [
+      {"ticket_id": "ESC-1042", "customer_id": "CUS-002", "order_id": "BK-2002", "channel": "email", "status": "open", "priority": "normal", "created_at": "2026-11-24",
+       "subject": "My order still hasn't arrived",
+       "summary": "Customer reported BK-2002 not delivered. Agent asked them to wait 3 more business days for USPS. No follow-up since."},
+      {"ticket_id": "ESC-0987", "customer_id": "CUS-001", "order_id": "BK-1003", "channel": "chat", "status": "closed", "priority": "low", "created_at": "2026-10-22",
+       "subject": "Gift note missing",
+       "summary": "Customer asked why the gift note was not included in BK-1003. Apologized and noted the feedback. Resolved."}
+    ],
+    "conversations": []
+  }
+}
