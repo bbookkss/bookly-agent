@@ -120,6 +120,41 @@ measurable: when the knowledge base stops fitting comfortably in the cached prom
 per conversation matters more than recall, move to hybrid retrieval and build a retrieval eval
 first (question, expected section) so the switch is measured, not assumed.
 
+## 7. A hand-written loop on the Messages API
+
+**Chose:** `bookly/agent.py` calls `messages.create` directly, runs tools through `run_tool`, and
+loops until Claude replies in text. No agent framework, no SDK tool runner, no Managed Agents.
+
+**Traded off:** About 150 lines we maintain, including edge cases a framework would handle (a reply
+cut off mid tool call, a refusal, an API outage, a runaway loop). Each one has a test.
+
+**Why:** The guardrails depend on knowing exactly where a turn starts and ends, and the demo needs a
+trace of every step. Owning the loop makes both trivial and visible. It's also what the brief asks for.
+
+Details that matter:
+- **Append-only history.** Earlier messages are never edited. That keeps the prompt cache valid
+  and is required for passing thinking blocks back.
+- **All tool results in one message,** so Claude keeps making parallel calls.
+- **Caps everywhere** (`bookly/limits.py`): model calls per turn, turns per conversation, message
+  length. A loop that never ends costs money and never answers.
+- **A fake Claude for tests** (`tests/fake_llm.py`) that enforces the API's message rules, so a
+  broken history fails a test instead of a live demo.
+
+## 8. Grounding check on IDs and dollar amounts
+
+**Chose:** Before a reply goes out, code checks that every order ID, reference number and dollar
+amount in it appeared in a tool result, the knowledge base, or the customer's own messages. If not,
+the draft is discarded and Claude gets one chance to rewrite it. If the rewrite still fails, the
+customer gets a safe "I couldn't double-check that" reply instead of an unverified number.
+
+**Traded off:** It only checks things that look like IDs and money. A wrong date or a wrong policy
+statement in words passes. Catching those needs an LLM judge or sampling for human review, which
+costs latency and money on every reply.
+
+**Why:** Wrong money and wrong order numbers are the most damaging hallucinations in support, and
+they're the easiest to check with a regular expression. Cheap, deterministic, and it never blocks a
+correct reply.
+
 ## Assumptions
 
 - Returns are whole line items (a qty of 2 returns both copies).

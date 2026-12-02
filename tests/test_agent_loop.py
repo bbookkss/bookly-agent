@@ -1,0 +1,241 @@
+"""The agent loop, end to end, with a scripted fake Claude. Real tools, real guardrails, no API calls."""
+
+import anthropic
+import httpx2
+import pytest
+
+from bookly import agent as agent_mod
+from bookly import limits
+from bookly.agent import Agent
+from tests import fake_llm as F
+from tests.conftest import MAYA, TODAY
+
+
+def make_agent(script, **kw) -> tuple[Agent, F.FakeLLM]:
+    llm = F.FakeLLM(script)
+    return Agent(llm=llm, today=TODAY, model="claude-opus-5-5", effort="medium", **kw), llm
+
+
+def events(result, kind):
+    return [e for e in result.trace if e["type"] == kind]
+
+
+# --- basics ----------------------------------------------------------------
+
+
+def test_clarifying_question_is_a_plain_text_turn():
+    a, llm = make_agent([F.text("I can help. What's the email on your account and an order number?")])
+    r = a.respond("I want my money back")
+    assert r.reply.startswith("I can help")
+    assert r.usage["model_calls"] == 1
+    assert r.state["turn"] == 1
+
+
+def test_request_shape_cached_prompt_strict_tools_fallbacks():
+    a, llm = make_agent([F.text("Hi!")])
+    a.respond("hello")
+    req = llm.requests[0]
+    assert req["model"] == "claude-opus-5-5"
+    assert req["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert "<knowledge_base>" in req["system"][0]["text"] and "<procedures>" in req["system"][0]["text"]
+    assert all(t["strict"] is True for t in req["tools"])
+    assert req["fallbacks"] == "default" and req["betas"]
+    assert req["output_config"] == {"effort": "medium"}
+
+
+def test_system_prompt_is_identical_across_requests():
+    """Any byte change would break the prompt cache."""
+    a, llm = make_agent([F.text("one"), F.text("two")])
+    a.respond("hi")
+    a.respond("again")
+    assert llm.requests[0]["system"] == llm.requests[1]["system"]
+    assert llm.requests[0]["tools"] == llm.requests[1]["tools"]
+
+
+def test_history_is_append_only():
+    a, llm = make_agent([
+        F.tools(("verify_customer", {"email": MAYA, "order_id": "BK-1002"})),
+        F.text("You're verified."),
+        F.text("Anything else?"),
+    ])
+    a.respond("maya.chen@example.com BK-1002")
+    a.respond("thanks")
+    for earlier, later in zip(llm.requests, llm.requests[1:]):
+        n = len(earlier["messages"])
+        assert later["messages"][:n] == earlier["messages"]
+
+
+def test_unknown_model_gets_no_fallback_params():
+    a, llm = make_agent([F.text("hi")])
+    a.model = "some-other-model"
+    a.respond("hello")
+    assert "fallbacks" not in llm.requests[0] and "betas" not in llm.requests[0]
+
+
+# --- tool use --------------------------------------------------------------
+
+
+def test_tool_round_trip_where_is_my_order():
+    a, llm = make_agent([
+        F.tools(("verify_customer", {"email": MAYA, "order_id": "BK-1001"})),
+        F.tools(("get_order", {"order_id": "BK-1001"})),
+        F.text("Your order BK-1001 shipped with UPS and should arrive 2026-12-04."),
+    ])
+    r = a.respond("Where's my order? maya.chen@example.com, BK-1001")
+    assert [e["name"] for e in events(r, "tool_call")] == ["verify_customer", "get_order"]
+    assert all(e["ok"] for e in events(r, "tool_call"))
+    assert r.state["verified_email"] == MAYA
+    # The tool result went back to Claude, matched to its request.
+    second = llm.requests[1]["messages"]
+    assert second[-1]["content"][0]["type"] == "tool_result"
+    assert '"verified": true' in second[-1]["content"][0]["content"]
+
+
+def test_parallel_tool_calls_return_in_one_message():
+    a, llm = make_agent([
+        F.tools(("verify_customer", {"email": MAYA, "order_id": "BK-1002"})),
+        F.tools(("get_order", {"order_id": "BK-1002"}), ("get_order", {"order_id": "BK-1004"})),
+        F.text("Here are both orders."),
+    ])
+    a.respond("check BK-1002 and BK-1004, maya.chen@example.com")
+    last = llm.requests[2]["messages"][-1]
+    assert [b["type"] for b in last["content"]] == ["tool_result", "tool_result"]
+
+
+def test_guardrail_refusal_is_sent_back_as_an_error_the_model_can_recover_from():
+    a, llm = make_agent([
+        F.tools(("list_orders", {})),
+        F.text("First I need your email and an order number."),
+    ])
+    r = a.respond("list my orders")
+    [call] = events(r, "tool_call")
+    assert call["ok"] is False and call["result"]["error"]["code"] == "NOT_VERIFIED"
+    block = llm.requests[1]["messages"][-1]["content"][0]
+    assert block["is_error"] is True
+
+
+def test_cannot_confirm_in_the_same_turn_even_if_the_model_tries():
+    """The core money guardrail, exercised through the real loop."""
+    a, llm = make_agent([
+        # Turn 1: verify, check, propose, and (wrongly) try to confirm immediately.
+        F.tools(("verify_customer", {"email": MAYA, "order_id": "BK-1002"})),
+        F.tools(("check_return_eligibility", {"order_id": "BK-1002", "skus": []})),
+        F.tools(("propose_action", {"action": "return", "order_id": "BK-1002", "skus": ["HC-SAS-02"], "reason": "dupe"})),
+        F.tools(("confirm_action", {"proposal_id": "P-1"})),
+        F.text("Return Salt and Signal from BK-1002 for a $28.00 refund. Shall I go ahead?"),
+        # Turn 2: customer said yes.
+        F.tools(("confirm_action", {"proposal_id": "P-1"})),
+        F.text("Done. Your return number is RMA-1002-1."),
+    ])
+    r1 = a.respond("Return Salt and Signal from BK-1002, maya.chen@example.com")
+    early = events(r1, "tool_call")[-1]
+    assert early["name"] == "confirm_action" and early["result"]["error"]["code"] == "AWAITING_CUSTOMER_CONFIRMATION"
+    assert a.store.order("BK-1002")["items"][0].get("return_id") is None
+
+    r2 = a.respond("Yes please")
+    assert events(r2, "tool_call")[-1]["ok"] is True
+    assert a.store.order("BK-1002")["items"][0]["return_id"] == "RMA-1002-1"
+    assert r2.reply == "Done. Your return number is RMA-1002-1."
+
+
+def test_handler_crash_becomes_a_tool_error_not_a_crash(monkeypatch):
+    def boom(ctx, **kw):
+        raise RuntimeError("db down")
+    monkeypatch.setitem(agent_mod.run_tool.__globals__["HANDLERS"], "send_password_reset", boom)
+    a, _ = make_agent([F.tools(("send_password_reset", {"email": MAYA})), F.text("Something went wrong, sorry.")])
+    r = a.respond("reset my password")
+    assert events(r, "tool_call")[0]["result"]["error"]["code"] == "TOOL_FAILED"
+    assert events(r, "error")[0]["where"] == "send_password_reset"
+
+
+# --- grounding -------------------------------------------------------------
+
+
+def test_made_up_amount_triggers_one_revision():
+    a, llm = make_agent([
+        F.tools(("verify_customer", {"email": MAYA, "order_id": "BK-1002"})),
+        F.tools(("check_return_eligibility", {"order_id": "BK-1002", "skus": []})),
+        F.text("You'd get $64.00 back."),        # wrong: tools said $78.00 total, $28/$18/$32 per item
+        F.text("You'd get $78.00 back for all three."),
+    ])
+    r = a.respond("how much would I get back for BK-1002? maya.chen@example.com")
+    checks = events(r, "grounding")
+    assert [c["ok"] for c in checks] == [False, True]
+    assert checks[0]["unsupported"] == ["$64.00"]
+    assert r.reply == "You'd get $78.00 back for all three."
+    # The revision request carried a system note, and the bad draft was never added to history.
+    revision_msgs = llm.requests[-1]["messages"]
+    assert revision_msgs[-1]["role"] == "system" and "$64.00" in revision_msgs[-1]["content"]
+    assert not any("$64.00" in str(m["content"]) for m in revision_msgs if m["role"] == "assistant")
+
+
+def test_still_ungrounded_after_revision_sends_safe_fallback_and_history_stays_valid():
+    a, llm = make_agent([
+        F.text("Your order BK-9999 is on its way."),
+        F.text("Your order BK-9999 is definitely on its way."),
+        F.text("Sure, what's your email?"),
+    ])
+    r = a.respond("where is my order")
+    assert r.reply == agent_mod.REPLY_UNVERIFIED
+    a.respond("next message")  # FakeLLM validates the history on this request
+    assert a.messages[-1]["role"] == "assistant"
+
+
+def test_ids_and_amounts_the_customer_typed_are_allowed():
+    a, _ = make_agent([F.text("I can look into BK-7777 and the $12.50 charge once you're verified.")])
+    r = a.respond("I was charged $12.50 on order BK-7777")
+    assert events(r, "grounding")[0]["ok"] is True
+
+
+def test_policy_amounts_from_knowledge_base_are_allowed():
+    a, _ = make_agent([F.text("Shipping is $4.99, free on orders of $35 or more.")])
+    assert a.respond("how much is shipping").reply.startswith("Shipping is $4.99")
+
+
+# --- failure handling ------------------------------------------------------
+
+
+def test_refusal_gets_a_polite_reply_and_conversation_continues():
+    a, _ = make_agent([F.refusal(), F.text("Sure, what's your order number?")])
+    assert a.respond("something off-limits").reply == agent_mod.REPLY_REFUSED
+    assert a.respond("ok, where's my order").reply.startswith("Sure")
+
+
+def test_api_error_does_not_crash_and_conversation_continues():
+    err = anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
+    a, _ = make_agent([err, F.text("Back now. How can I help?")])
+    assert a.respond("hello").reply == agent_mod.REPLY_API_ERROR
+    assert a.respond("hello?").reply.startswith("Back now")
+
+
+def test_model_call_cap_stops_a_runaway_loop(monkeypatch):
+    monkeypatch.setattr(limits, "MAX_MODEL_CALLS_PER_TURN", 3)
+    a, _ = make_agent([F.tools(("list_orders", {}))] * 3 + [F.text("Recovered.")])
+    r = a.respond("loop forever")
+    assert r.reply == agent_mod.REPLY_STUCK and r.usage["model_calls"] == 3
+    assert a.respond("try again").reply == "Recovered."  # history still valid
+
+
+def test_max_tokens_cutoff_is_not_added_to_history():
+    # Cut off while writing a tool call: keeping it would leave a tool_use with no result.
+    cut_off = F.tools(("get_order", {"order_id": "BK-10"}), preamble="Let me check")
+    cut_off.stop_reason = "max_tokens"
+    a, _ = make_agent([cut_off, F.text("Ok.")])
+    assert a.respond("hi").reply == agent_mod.REPLY_STUCK
+    assert a.respond("hi again").reply == "Ok."
+
+
+def test_message_and_conversation_limits(monkeypatch):
+    a, llm = make_agent([F.text("ok")])
+    assert a.respond("x" * (limits.MAX_MESSAGE_CHARS + 1)).reply == agent_mod.REPLY_TOO_LONG
+    assert llm.requests == []  # rejected before any model call
+    monkeypatch.setattr(limits, "MAX_TURNS_PER_CONVERSATION", 1)
+    a.respond("first")
+    assert a.respond("second").reply == agent_mod.REPLY_CONVERSATION_LIMIT
+
+
+def test_trace_records_the_turn():
+    a, _ = make_agent([F.tools(("send_password_reset", {"email": MAYA})), F.text("If an account exists, a link is on its way.")])
+    r = a.respond("reset my password, maya.chen@example.com")
+    assert [e["type"] for e in r.trace] == ["turn", "model_call", "tool_call", "model_call", "grounding", "reply"]
+    assert r.usage["cache_read"] == 1800
