@@ -1,0 +1,18 @@
+[project]
+name = "bookly-agent"
+version = "0.1.0"
+description = "Customer support agent for Bookly, built directly on the Anthropic Messages API with a hand-written agent loop."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "anthropic",
+    "fastapi",
+    "uvicorn",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

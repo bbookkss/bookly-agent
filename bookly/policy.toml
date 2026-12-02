@@ -1,0 +1,23 @@
+# Bookly policy settings.
+#
+# The CX team owns this file. Change a value here and three things follow automatically:
+#   1. The code that decides eligibility and refunds enforces the new value.
+#   2. The policy docs the agent reads (bookly/knowledge/) show the new value.
+#   3. Values outside safe limits are rejected at startup with a clear error.
+#
+# What is NOT here on purpose: whether a shipped parcel can be cancelled, who can see which order,
+# when an action needs customer confirmation. Those are system facts and safety rules, owned by code.
+
+[returns]
+# Days after delivery a physical item can be returned. Allowed range: 0 to 365.
+window_days = 30
+# Formats that can never be returned. Allowed values: hardcover, paperback, ebook, audiobook.
+non_returnable_formats = ["ebook"]
+refund_timeline = "5 to 7 business days after we receive the return"
+
+[cancellations]
+refund_timeline = "3 to 5 business days"
+
+[shipping]
+# An undelivered order this many business days past its estimate gets escalated. Allowed range: 1 to 30.
+late_threshold_business_days = 5
