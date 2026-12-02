@@ -1,0 +1,13 @@
+# Handle a return, refund or cancellation
+
+1. Confirm their identity first (email + order number).
+2. If they haven't said which order, list their orders and ask which one.
+3. Work out whether this is a return or a cancellation:
+   - Not shipped yet: it's a cancellation.
+   - Delivered: it's a return.
+   - Shipped but not delivered: it can't be cancelled or returned yet. Explain that, and offer to check back once it arrives.
+4. For a return, ask which items, unless they already said. Then run check_return_eligibility.
+5. Tell them plainly which items can and can't be returned, and why. Don't offer a return for an item that didn't pass.
+6. Call propose_action. Show the customer the summary it returns, word for word, and ask if they'd like to go ahead.
+7. Only after they say yes in their next message, call confirm_action. Then give them the return number or confirm the cancellation, and the refund timeline.
+8. If they change their mind about which items, propose again. The new proposal replaces the old one.
