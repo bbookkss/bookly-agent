@@ -14,7 +14,7 @@ MAX_VERIFY_ATTEMPTS = 3
 @dataclass
 class Proposal:
     proposal_id: str
-    action: str  # "return" | "cancel"
+    action: str  # "return" | "cancel" | "apply_promotion"
     order_id: str
     skus: list[str]
     reason: str
@@ -22,6 +22,7 @@ class Proposal:
     refund_cents: int
     created_turn: int
     status: str = "pending"  # pending | confirmed | superseded
+    promo_code: str | None = None
 
 
 @dataclass
@@ -34,6 +35,8 @@ class ConversationState:
     selected_order_id: str | None = None
     # order_id -> sku -> eligibility result dict (as returned to the model)
     eligibility: dict[str, dict[str, dict]] = field(default_factory=dict)
+    # order_id -> promotion check result (as returned to the model), plus the code checked
+    promo_checks: dict[str, dict] = field(default_factory=dict)
     proposals: dict[str, Proposal] = field(default_factory=dict)
     completed_actions: list[dict] = field(default_factory=list)
     escalations: list[dict] = field(default_factory=list)

@@ -9,6 +9,8 @@ the CX team owns. Policy *logic* and safe limits on those values live here, owne
 
 from __future__ import annotations
 
+import re
+
 import tomllib
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta
@@ -31,6 +33,12 @@ class PolicySettings:
     return_refund_timeline: str
     cancel_refund_timeline: str
     late_threshold_business_days: int
+    promo_code: str
+    promo_percent_off: int
+    promo_starts_on: date
+    promo_ends_on: date
+    promo_minimum_order_cents: int
+    promo_apply_within_days: int
 
     @classmethod
     def from_dict(cls, raw: dict) -> "PolicySettings":
@@ -42,6 +50,12 @@ class PolicySettings:
                 return_refund_timeline=raw["returns"]["refund_timeline"],
                 cancel_refund_timeline=raw["cancellations"]["refund_timeline"],
                 late_threshold_business_days=raw["shipping"]["late_threshold_business_days"],
+                promo_code=str(raw["promotion"]["code"]).strip().upper(),
+                promo_percent_off=raw["promotion"]["percent_off"],
+                promo_starts_on=raw["promotion"]["starts_on"],
+                promo_ends_on=raw["promotion"]["ends_on"],
+                promo_minimum_order_cents=round(raw["promotion"]["minimum_order_dollars"] * 100),
+                promo_apply_within_days=raw["promotion"]["apply_within_days"],
             )
         except KeyError as e:
             raise PolicyConfigError(f"policy.toml is missing setting {e}") from None
@@ -52,6 +66,16 @@ class PolicySettings:
 
         bounded_int("returns.window_days", s.return_window_days, 0, 365)
         bounded_int("shipping.late_threshold_business_days", s.late_threshold_business_days, 1, 30)
+        bounded_int("promotion.percent_off", s.promo_percent_off, 1, 50)
+        bounded_int("promotion.apply_within_days", s.promo_apply_within_days, 0, 30)
+        if not (isinstance(s.promo_starts_on, date) and isinstance(s.promo_ends_on, date)):
+            raise PolicyConfigError("promotion.starts_on and ends_on must be dates like 2026-11-27")
+        if s.promo_starts_on > s.promo_ends_on:
+            raise PolicyConfigError("promotion.starts_on must be on or before ends_on")
+        if not re.fullmatch(r"[A-Z0-9]{3,20}", s.promo_code):
+            raise PolicyConfigError(f"promotion.code must be 3 to 20 letters or digits, got {s.promo_code!r}")
+        if s.promo_minimum_order_cents < 0:
+            raise PolicyConfigError("promotion.minimum_order_dollars can't be negative")
         unknown = s.non_returnable_formats - KNOWN_FORMATS
         if unknown:
             raise PolicyConfigError(
@@ -75,6 +99,12 @@ class PolicySettings:
             "return_refund_timeline": self.return_refund_timeline,
             "cancel_refund_timeline": self.cancel_refund_timeline,
             "late_threshold_business_days": str(self.late_threshold_business_days),
+            "promo_code": self.promo_code,
+            "promo_percent_off": str(self.promo_percent_off),
+            "promo_starts_on": _long_date(self.promo_starts_on),
+            "promo_ends_on": _long_date(self.promo_ends_on),
+            "promo_minimum_order": money(self.promo_minimum_order_cents).removesuffix(".00"),
+            "promo_apply_within_days": str(self.promo_apply_within_days),
         }
 
 
@@ -226,3 +256,69 @@ def reload_settings() -> PolicySettings:
     global SETTINGS
     SETTINGS = PolicySettings.load()
     return SETTINGS
+
+
+# --- promotions ---------------------------------------------------------------
+
+DIGITAL_FORMATS = frozenset({"ebook", "audiobook"})  # promotions are for physical books
+PROMO_OK = "ELIGIBLE"
+PROMO_WRONG_CODE = "WRONG_CODE"
+PROMO_ENDED = "PROMOTION_ENDED"
+PROMO_PLACED_OUTSIDE = "PLACED_OUTSIDE_PROMOTION"
+PROMO_TOO_LATE = "TOO_LONG_AFTER_ORDER"
+PROMO_UNDER_MINIMUM = "UNDER_MINIMUM"
+PROMO_ALREADY_APPLIED = "ALREADY_APPLIED"
+PROMO_ORDER_CANCELLED = "ORDER_CANCELLED"
+
+
+@dataclass(frozen=True)
+class PromoCheck:
+    eligible: bool
+    reason_code: str
+    reason: str
+    discount_cents: int = 0
+    qualifying_cents: int = 0
+
+    def to_dict(self) -> dict:
+        return {
+            "eligible": self.eligible,
+            "reason_code": self.reason_code,
+            "reason": self.reason,
+            "discount": money(self.discount_cents),
+            "qualifying_subtotal": money(self.qualifying_cents),
+        }
+
+
+def check_promotion(order: dict, code: str, today: date) -> PromoCheck:
+    """Can this promotion be applied to this order after purchase? Pure function; values from policy.toml."""
+    s = SETTINGS
+    placed = parse_date(order["placed_at"])
+    qualifying = sum(line_total_cents(i) for i in order["items"] if i["format"] not in DIGITAL_FORMATS and not i.get("return_id"))
+
+    def no(code_: str, why: str) -> PromoCheck:
+        return PromoCheck(False, code_, why, 0, qualifying)
+
+    if (code or "").strip().upper() != s.promo_code:
+        return no(PROMO_WRONG_CODE, "That isn't a current Bookly promotion code.")
+    if today > s.promo_ends_on:
+        return no(PROMO_ENDED, f"{s.promo_code} ended on {_long_date(s.promo_ends_on)}.")
+    if order["status"] == "cancelled":
+        return no(PROMO_ORDER_CANCELLED, "The order was cancelled.")
+    if any(r.get("source") == "promotion" for r in order.get("refunds", [])):
+        return no(PROMO_ALREADY_APPLIED, "A promotion has already been applied to this order.")
+    if not s.promo_starts_on <= placed <= s.promo_ends_on:
+        return no(PROMO_PLACED_OUTSIDE,
+                  f"Only orders placed {_long_date(s.promo_starts_on)} to {_long_date(s.promo_ends_on)} qualify; "
+                  f"this one was placed {_long_date(placed)}.")
+    if (today - placed).days > s.promo_apply_within_days:
+        return no(PROMO_TOO_LATE, f"The promotion can be added up to {s.promo_apply_within_days} days after ordering.")
+    if qualifying < s.promo_minimum_order_cents:
+        return no(PROMO_UNDER_MINIMUM,
+                  f"Needs {money(s.promo_minimum_order_cents)} of physical books; this order has {money(qualifying)}.")
+    discount = qualifying * s.promo_percent_off // 100
+    return PromoCheck(True, PROMO_OK, f"{s.promo_percent_off}% off {money(qualifying)} of physical books.",
+                      discount, qualifying)
+
+
+def _long_date(d: date) -> str:
+    return f"{d.strftime('%B')} {d.day}, {d.year}"

@@ -81,7 +81,7 @@ create table orders.payments (
 create table orders.refunds (
   refund_id    text primary key,
   order_id     text not null references orders.orders on delete cascade,
-  source       text not null check (source in ('return', 'cancellation', 'goodwill')),
+  source       text not null check (source in ('return', 'cancellation', 'goodwill', 'promotion')),
   source_id    text,                   -- the return or ticket that caused it
   amount_cents integer not null check (amount_cents > 0),
   status       text not null check (status in ('pending', 'issued')),

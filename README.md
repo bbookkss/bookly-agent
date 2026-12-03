@@ -29,7 +29,7 @@ Other ways in:
 ```bash
 uv run python cli.py --trace                  # chat in the terminal
 uv run python scripts/run_scenarios.py        # the demo scenarios against the real model (~$0.20)
-uv run pytest                                 # 143 tests, no API key or database needed
+uv run pytest                                 # 150 tests, no API key or database needed
 ```
 
 Test customers: `maya.chen@example.com` (BK-1001 to BK-1004), `jordan.patel@example.com`
@@ -46,7 +46,7 @@ Test customers: `maya.chen@example.com` (BK-1001 to BK-1004), `jordan.patel@exam
             Tools (bookly/tools.py)          ◀── guardrails live here, checked against
                  │  HTTP                          conversation state only code can write
                  ▼
-            Bookly API (bookly/api)          ◀── 12 endpoints, one router per system
+            Bookly API (bookly/api)          ◀── 13 endpoints, one router per system
                  │  SQL
                  ▼
    accounts · orders · shipping · returns · support     (Supabase, or seed data in memory)

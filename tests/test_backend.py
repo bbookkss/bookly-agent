@@ -130,3 +130,10 @@ def test_log_conversation(client):
     r = client.log_conversation(customer_id="CUS-001", outcome="contained",
                                 transcript=[{"role": "user", "text": "hi"}], trace=[])
     assert r["conversation_id"] == "CNV-1"
+
+
+def test_promotion_refund_once_and_bounded(client):
+    r = client.apply_promotion("BK-1004", "WINTER15", 675)
+    assert r["refund"] == {"refund_id": "REF-1004-1", "amount_cents": 675, "status": "pending"}
+    assert code(client.apply_promotion, "BK-1004", "WINTER15", 675) == (409, "PROMO_ALREADY_APPLIED")
+    assert code(client.apply_promotion, "BK-1001", "WINTER15", 999999) == (422, "INVALID_AMOUNT")

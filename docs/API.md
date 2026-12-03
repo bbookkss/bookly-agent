@@ -87,6 +87,18 @@ body { "reason": "Ordered by mistake" }
 409 NOT_CANCELLABLE        (already shipped, delivered or cancelled)
 ```
 
+### `POST /orders/{order_id}/promotions`
+Refund a promotion discount after purchase (e.g. a customer forgot WINTER15 at checkout).
+```json
+body { "code": "WINTER15", "amount_cents": 675 }
+201 { "order_id": "BK-1004", "code": "WINTER15",
+      "refund": { "refund_id": "REF-1004-1", "amount_cents": 675, "status": "pending" } }
+409 PROMO_ALREADY_APPLIED | ORDER_CANCELLED
+422 INVALID_AMOUNT          (more than the books cost)
+```
+The API only guards the data (once per order, never more than the subtotal). Whether the code
+applies (dates, minimum, how many days after ordering) is the agent's policy layer, set in policy.toml.
+
 ---
 
 ## shipping
@@ -167,8 +179,9 @@ from the verified customer.
 | `get_order(order_id)` | `GET /orders/{id}`, `GET /shipping/orders/{id}/shipment`, `GET /returns?order_id=` |
 | `track_shipment(order_id)` **new** | `GET /shipping/orders/{id}/shipment` |
 | `check_return_eligibility(order_id, skus)` | `GET /orders/{id}`, shipment, returns, then `policy.py` |
+| `check_promotion(order_id, code)` | `GET /orders/{id}` (with refunds), then `policy.py` |
 | `propose_action(...)` | none (writes nothing; the proposal lives in the conversation) |
-| `confirm_action(proposal_id)` | `POST /returns` or `POST /orders/{id}/cancel` |
+| `confirm_action(proposal_id)` | `POST /returns`, `POST /orders/{id}/cancel`, or `POST /orders/{id}/promotions` |
 | `send_password_reset(email)` | `GET /accounts/customers/lookup`, `POST .../password-resets` |
 | `escalate_to_human(reason, summary)` | `POST /support/tickets` |
 | *(start of a verified conversation)* | `GET /support/tickets?customer_id=`, so the agent knows about ESC-1042 before Jordan explains |

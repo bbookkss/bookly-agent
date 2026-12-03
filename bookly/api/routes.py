@@ -71,6 +71,12 @@ def cancel_order(order_id: str, body: m.CancelRequest, request: Request):
     return db(request).cancel_order(order_id, body.reason)
 
 
+@orders.post("/{order_id}/promotions", response_model=m.PromotionResult, status_code=201)
+def apply_promotion(order_id: str, body: m.PromotionRequest, request: Request):
+    """Refund a promotion discount after purchase. One per order; never more than the books cost."""
+    return db(request).apply_promotion(order_id, body.code, body.amount_cents)
+
+
 # --- shipping ---------------------------------------------------------------
 
 shipping = APIRouter(prefix="/shipping", tags=["shipping"], responses=ERRORS)

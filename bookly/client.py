@@ -86,6 +86,10 @@ class BooklyClient:
     def cancel_order(self, order_id: str, reason: str) -> dict:
         return self._request("POST", f"/orders/{quote(order_id)}/cancel", json={"reason": reason})
 
+    def apply_promotion(self, order_id: str, code: str, amount_cents: int) -> dict:
+        return self._request("POST", f"/orders/{quote(order_id)}/promotions",
+                             json={"code": code, "amount_cents": amount_cents})
+
     # --- shipping -------------------------------------------------------
 
     def get_shipment(self, order_id: str) -> dict | None:

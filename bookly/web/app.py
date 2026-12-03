@@ -54,6 +54,8 @@ def _settings() -> dict:
         "late_threshold_business_days": s.late_threshold_business_days,
         "return_refund_timeline": s.return_refund_timeline,
         "cancel_refund_timeline": s.cancel_refund_timeline,
+        "promotion": f"{s.promo_code}: {s.promo_percent_off}% off, orders {s.promo_starts_on:%b} {s.promo_starts_on.day} to "
+                     f"{s.promo_ends_on:%b} {s.promo_ends_on.day}, min {policy.money(s.promo_minimum_order_cents).removesuffix('.00')}",
     }
 
 

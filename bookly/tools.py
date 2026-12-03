@@ -115,16 +115,33 @@ TOOL_SCHEMAS: list[dict] = [
         },
     },
     {
-        "name": "propose_action",
+        "name": "check_promotion",
         "description": (
-            "Prepare a return or a cancellation. Does NOT execute anything. Returns a proposal_id and a "
-            "summary you must show the customer word for word, then ask them to confirm. "
-            "For action=cancel, skus is ignored (the whole order is cancelled); pass an empty list."
+            "Check whether a promotion code can be applied to one of the verified customer's orders after "
+            "purchase, and how much it would refund. Bookly policy decides; do not work it out yourself. "
+            "Must be called before proposing apply_promotion."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["return", "cancel"]},
+                "order_id": _ORDER_ID,
+                "code": {"type": "string", "description": "The promotion code the customer gave, e.g. WINTER15."},
+            },
+            "required": ["order_id", "code"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "propose_action",
+        "description": (
+            "Prepare a return, a cancellation, or a promotion refund. Does NOT execute anything. Returns a "
+            "proposal_id and a summary you must show the customer word for word, then ask them to confirm. "
+            "For action=cancel or apply_promotion, skus is ignored; pass an empty list."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["return", "cancel", "apply_promotion"]},
                 "order_id": _ORDER_ID,
                 "skus": _SKUS,
                 "reason": {"type": "string", "description": "The customer's reason, in their words."},
@@ -182,7 +199,8 @@ TOOL_SCHEMAS: list[dict] = [
 
 # Tools that touch customer data and therefore require verification.
 REQUIRES_VERIFICATION = frozenset(
-    {"get_order", "list_orders", "track_shipment", "check_return_eligibility", "propose_action", "confirm_action"}
+    {"get_order", "list_orders", "track_shipment", "check_return_eligibility", "check_promotion",
+     "propose_action", "confirm_action"}
 )
 
 
@@ -232,6 +250,7 @@ def _load_order(ctx: ToolContext, order_id: str, order: dict | None = None) -> d
         "tracking_number": shipment.get("tracking_number"),
         "items": items,
         "shipping_cents": order["shipping_cents"],
+        "refunds": order.get("refunds", []),
     }
 
 
@@ -457,6 +476,18 @@ def check_return_eligibility(ctx: ToolContext, order_id: str, skus: list[str]) -
     }
 
 
+def check_promotion(ctx: ToolContext, order_id: str, code: str) -> dict:
+    order = _owned_order(ctx, order_id)
+    if order is None:
+        return _ORDER_NOT_FOUND
+    result = policy.check_promotion(order, code, ctx.today)
+    ctx.state.selected_order_id = order["order_id"]
+    ctx.state.promo_checks[order["order_id"]] = {
+        **result.to_dict(), "code": (code or "").strip().upper(), "discount_cents": result.discount_cents,
+    }
+    return {"ok": True, "order_id": order["order_id"], "code": (code or "").strip().upper(), **result.to_dict()}
+
+
 def _supersede_pending(state: ConversationState, order_id: str) -> None:
     for p in state.proposals.values():
         if p.order_id == order_id and p.status == "pending":
@@ -514,8 +545,22 @@ def propose_action(ctx: ToolContext, action: str, order_id: str, skus: list[str]
             f"{policy.SETTINGS.return_refund_timeline}. A prepaid return label will be emailed to you. "
             "Original shipping charges are not refunded."
         )
+    elif action == "apply_promotion":
+        checked = state.promo_checks.get(oid)
+        if checked is None:
+            return _err("PROMOTION_NOT_CHECKED", f"Run check_promotion for {oid} first.")
+        if not checked["eligible"]:
+            return _err("PROMOTION_NOT_ELIGIBLE", checked["reason"])
+        skus = []
+        refund = checked["discount_cents"]
+        promo_code = checked["code"]
+        summary = (
+            f"Apply {promo_code} to order {oid}: {checked['reason']} "
+            f"{policy.money(refund)} back to your original payment method within "
+            f"{policy.SETTINGS.cancel_refund_timeline}."
+        )
     else:
-        return _err("UNKNOWN_ACTION", "action must be 'return' or 'cancel'.")
+        return _err("UNKNOWN_ACTION", "action must be 'return', 'cancel' or 'apply_promotion'.")
 
     _supersede_pending(state, oid)
     proposal = Proposal(
@@ -527,6 +572,7 @@ def propose_action(ctx: ToolContext, action: str, order_id: str, skus: list[str]
         summary=summary,
         refund_cents=refund,
         created_turn=state.turn,
+        promo_code=promo_code if action == "apply_promotion" else None,
     )
     state.proposals[proposal.proposal_id] = proposal
     return {
@@ -565,6 +611,20 @@ def confirm_action(ctx: ToolContext, proposal_id: str) -> dict:
         record = {
             "action": "cancel",
             "order_id": p.order_id,
+            "refund_id": result["refund"]["refund_id"],
+            "refund": policy.money(result["refund"]["amount_cents"]),
+            "refund_timeline": policy.SETTINGS.cancel_refund_timeline,
+        }
+    elif p.action == "apply_promotion":
+        check = policy.check_promotion(order, p.promo_code, ctx.today)
+        if not check.eligible:
+            return _err("PROMOTION_NOT_ELIGIBLE", check.reason)
+        result = ctx.api.apply_promotion(p.order_id, p.promo_code, check.discount_cents)
+        state.promo_checks.pop(p.order_id, None)
+        record = {
+            "action": "apply_promotion",
+            "order_id": p.order_id,
+            "code": p.promo_code,
             "refund_id": result["refund"]["refund_id"],
             "refund": policy.money(result["refund"]["amount_cents"]),
             "refund_timeline": policy.SETTINGS.cancel_refund_timeline,
@@ -640,6 +700,7 @@ HANDLERS: dict[str, Callable[..., dict]] = {
     "list_orders": list_orders,
     "track_shipment": track_shipment,
     "check_return_eligibility": check_return_eligibility,
+    "check_promotion": check_promotion,
     "propose_action": propose_action,
     "confirm_action": confirm_action,
     "send_password_reset": send_password_reset,

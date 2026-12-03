@@ -338,6 +338,7 @@ function resultPill(e) {
   if (!e.ok) return ["bad", "blocked"];
   if (e.name === "list_orders") return ["ok", `${r.orders.length} orders`];
   if (e.name === "check_return_eligibility") return ["ok", `${r.items.filter((i) => i.eligible).length} of ${r.items.length} ok`];
+  if (e.name === "check_promotion") return [r.eligible ? "ok" : "pend", r.eligible ? r.discount : r.reason_code];
   if (e.name === "propose_action") return ["pend", r.proposal_id];
   if (e.name === "confirm_action") return ["ok", r.return_id || r.refund_id || "done"];
   if (e.name === "escalate_to_human") return ["ok", r.ticket_id];
@@ -409,7 +410,7 @@ function renderSettings(s) {
     ["Return window", `${s.return_window_days} days`],
     ["Not returnable", s.non_returnable_formats.join(", ") || "nothing"],
     ["Late enough to escalate", `${s.late_threshold_business_days} business days`],
-    ["Return refund", s.return_refund_timeline],
+    ["Promotion", s.promotion],
   ].map(([k, v]) => `<div class="setting"><span>${esc(k)}</span><span class="val">${esc(v)}</span></div>`).join("");
 }
 

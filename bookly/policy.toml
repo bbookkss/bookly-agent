@@ -21,3 +21,16 @@ refund_timeline = "3 to 5 business days"
 [shipping]
 # An undelivered order this many business days past its estimate gets escalated. Allowed range: 1 to 30.
 late_threshold_business_days = 5
+
+[promotion]
+# One promotion at a time. Customers can apply it after ordering, through support.
+code = "WINTER15"
+# Percent off physical books. Allowed range: 1 to 50.
+percent_off = 15
+# Orders placed on these dates (inclusive) qualify. The code also stops working after ends_on.
+starts_on = 2026-11-27
+ends_on = 2026-12-07
+# Minimum total of physical books, in dollars, before shipping.
+minimum_order_dollars = 30
+# How many days after placing an order the customer can still ask for the promotion. Allowed range: 0 to 30.
+apply_within_days = 7

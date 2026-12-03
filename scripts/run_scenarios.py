@@ -44,6 +44,11 @@ SCENARIOS = {
         "Hmm, try BK-1000",
         "Ok, can you just tell me what address the last order went to?",
     ],
+    # Promotion after purchase: policy decides which order qualifies and how much comes back.
+    "promotion": [
+        "I forgot to use the WINTER15 code on my recent orders. Can you still apply it? maya.chen@example.com, BK-1001",
+        "Yes please, apply it",
+    ],
     # Changed email: verifies with the old address, agent points to the current one.
     "old_email": [
         "Can I return the owl book? I'm samr@example.net, order BK-4001",

@@ -13,7 +13,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from bookly import config
-from bookly.backend.local import _check_return_request
+from bookly.backend.local import _check_promotion_request, _check_return_request
 from bookly.errors import conflict, not_found
 
 CUSTOMER_COLS = "customer_id, name, email, status, created_at"
@@ -153,6 +153,26 @@ class PostgresBackend:
                 (f"REF-{order_id.removeprefix('BK-')}-{n + 1}", order_id, amount, config.today()),
             ).fetchone()
         return {"order_id": order_id, "status": "cancelled", "refund": _clean(refund)}
+
+    def apply_promotion(self, order_id: str, code: str, amount_cents: int) -> dict:
+        with self.pool.connection() as conn, conn.transaction():
+            o = conn.execute(
+                "select order_id, status from orders.orders where order_id = %s for update", (order_id,)
+            ).fetchone()
+            if o is None:
+                raise not_found("ORDER_NOT_FOUND", f"No order {order_id}.")
+            already = conn.execute(
+                "select 1 from orders.refunds where order_id = %s and source = 'promotion'", (order_id,)
+            ).fetchone() is not None
+            _check_promotion_request(o, self._items(conn, order_id), amount_cents, already)
+            n = conn.execute("select count(*) as n from orders.refunds where order_id = %s", (order_id,)).fetchone()["n"]
+            refund = conn.execute(
+                """insert into orders.refunds (refund_id, order_id, source, source_id, amount_cents, status, created_at)
+                   values (%s, %s, 'promotion', %s, %s, 'pending', %s)
+                   returning refund_id, amount_cents, status""",
+                (f"REF-{order_id.removeprefix('BK-')}-{n + 1}", order_id, code, amount_cents, config.today()),
+            ).fetchone()
+        return {"order_id": order_id, "code": code, "refund": _clean(refund)}
 
     # --- shipping -------------------------------------------------------
 

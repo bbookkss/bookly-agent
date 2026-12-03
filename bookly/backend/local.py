@@ -122,6 +122,21 @@ class LocalBackend:
             "refund": {k: refund[k] for k in ("refund_id", "amount_cents", "status")},
         }
 
+    def apply_promotion(self, order_id: str, code: str, amount_cents: int) -> dict:
+        o = self._order(order_id)
+        if o is None:
+            raise not_found("ORDER_NOT_FOUND", f"No order {order_id}.")
+        refunds = self.d["orders"]["refunds"]
+        _check_promotion_request(o, self._items(order_id), amount_cents,
+                                 any(r["order_id"] == order_id and r["source"] == "promotion" for r in refunds))
+        refund = {
+            "refund_id": f"REF-{_order_num(order_id)}-{sum(r['order_id'] == order_id for r in refunds) + 1}",
+            "order_id": order_id, "source": "promotion", "source_id": code, "amount_cents": amount_cents,
+            "status": "pending", "created_at": config.today().isoformat(),
+        }
+        refunds.append(refund)
+        return {"order_id": order_id, "code": code, "refund": {k: refund[k] for k in ("refund_id", "amount_cents", "status")}}
+
     # --- shipping -------------------------------------------------------
 
     def get_shipment(self, order_id: str) -> dict | None:
@@ -240,6 +255,18 @@ def _check_return_request(order: dict, items: dict, skus: list[str], already_ret
     again = [s for s in skus if s in already_returned]
     if again:
         raise conflict("ITEM_ALREADY_RETURNED", f"Already returned: {', '.join(again)}.")
+
+
+def _check_promotion_request(order: dict, items: list[dict], amount_cents: int, already: bool) -> None:
+    """Data integrity only: one promotion per order, never more than the books cost. Whether the
+    promotion applies at all (dates, minimum, code) is the agent's policy layer."""
+    if already:
+        raise conflict("PROMO_ALREADY_APPLIED", f"Order {order['order_id']} already has a promotion.")
+    if order["status"] == "cancelled":
+        raise conflict("ORDER_CANCELLED", f"Order {order['order_id']} was cancelled.")
+    subtotal = sum(i["qty"] * i["unit_price_cents"] for i in items)
+    if not 0 < amount_cents <= subtotal:
+        raise ApiError(422, "INVALID_AMOUNT", f"Discount must be between 1 cent and the order subtotal ({subtotal} cents).")
 
 
 def _public(c: dict) -> dict:

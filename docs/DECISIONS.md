@@ -202,6 +202,21 @@ again, and a repeat hand-off adds to the open ticket instead of opening a second
 **Why:** The most frustrating support experience is repeating yourself. The data is already
 there; reading it up front costs one API call.
 
+## 12. A promotion shows where policy lives
+
+**Chose:** WINTER15 (15% off physical books on orders placed Nov 27 to Dec 7, $30 minimum,
+applicable up to 7 days after ordering) lives in three places, the same pattern as returns:
+
+| Piece | Where | Who changes it |
+|---|---|---|
+| The words the agent says and cites | `knowledge/payments.md`, "Current promotion" | CX team |
+| The numbers (code, percent, dates, minimum) | `policy.toml` `[promotion]`, validated at startup | CX team |
+| The decision (does this order qualify, how much) | `policy.check_promotion`, via the `check_promotion` tool | Engineering |
+
+The docs read their numbers from the same file the code enforces, so a CX edit changes what the
+agent says and what it does together. Claude explains the policy; it never decides it. The money
+moves only through propose, then confirm on the customer's next message.
+
 ## Assumptions
 
 - Returns are whole line items (a qty of 2 returns both copies).

@@ -371,3 +371,56 @@ def test_backend_outage_becomes_a_tool_error(ctx, monkeypatch):
     r = call(ctx, "send_password_reset", email=MAYA)
     assert error_code(r) == "BACKEND_ERROR"
     assert ctx.api.calls[-1]["status"] is None
+
+
+# --- promotion after purchase (WINTER15 in policy.toml) ---------------------------
+
+
+def test_promotion_full_flow(ctx, api):
+    verify_maya(ctx)
+    r = call(ctx, "check_promotion", order_id="BK-1004", code="winter15")
+    assert r["eligible"] and r["discount"] == "$6.75"
+    p = call(ctx, "propose_action", action="apply_promotion", order_id="BK-1004", skus=[], reason="forgot code")
+    assert "$6.75" in p["summary"] and "WINTER15" in p["summary"]
+    assert error_code(call(ctx, "confirm_action", proposal_id=p["proposal_id"])) == "AWAITING_CUSTOMER_CONFIRMATION"
+    next_turn(ctx)
+    done = call(ctx, "confirm_action", proposal_id=p["proposal_id"])
+    assert done["ok"] and done["refund"] == "$6.75" and done["refund_id"] == "REF-1004-1"
+    assert api.get_order("BK-1004")["refunds"][0]["source"] == "promotion"
+    # Only once per order.
+    assert call(ctx, "check_promotion", order_id="BK-1004", code="WINTER15")["reason_code"] == "ALREADY_APPLIED"
+
+
+@pytest.mark.parametrize("order_id,code,reason", [
+    ("BK-1001", "WINTER15", "PLACED_OUTSIDE_PROMOTION"),  # placed Nov 26, the day before
+    ("BK-1004", "SUMMER10", "WRONG_CODE"),
+])
+def test_promotion_refusals(ctx, order_id, code, reason):
+    verify_maya(ctx)
+    r = call(ctx, "check_promotion", order_id=order_id, code=code)
+    assert r["eligible"] is False and r["reason_code"] == reason
+
+
+def test_promotion_under_minimum(ctx):
+    call(ctx, "verify_customer", email="sam.rivera@example.com", order_id="BK-4002")
+    r = call(ctx, "check_promotion", order_id="BK-4002", code="WINTER15")  # $29 of books
+    assert r["reason_code"] == "UNDER_MINIMUM"
+
+
+def test_cannot_propose_promotion_without_an_approving_check(ctx):
+    verify_maya(ctx)
+    r = call(ctx, "propose_action", action="apply_promotion", order_id="BK-1004", skus=[], reason="x")
+    assert error_code(r) == "PROMOTION_NOT_CHECKED"
+    call(ctx, "check_promotion", order_id="BK-1001", code="WINTER15")
+    r = call(ctx, "propose_action", action="apply_promotion", order_id="BK-1001", skus=[], reason="x")
+    assert error_code(r) == "PROMOTION_NOT_ELIGIBLE"
+
+
+def test_promotion_window_comes_from_policy_toml(ctx, monkeypatch):
+    from dataclasses import replace
+    from datetime import date
+    from bookly import policy
+    monkeypatch.setattr(policy, "SETTINGS", replace(policy.SETTINGS, promo_starts_on=date(2026, 11, 20)))
+    verify_maya(ctx)
+    # Now inside the window, so the next rule decides: $27 of books is under the $30 minimum.
+    assert call(ctx, "check_promotion", order_id="BK-1001", code="WINTER15")["reason_code"] == "UNDER_MINIMUM"

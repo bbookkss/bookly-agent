@@ -104,6 +104,17 @@ class CancelResult(BaseModel):
     refund: RefundRef
 
 
+class PromotionRequest(BaseModel):
+    code: str = Field(examples=["WINTER15"])
+    amount_cents: int = Field(description="Discount to refund, computed by the caller's promotion policy")
+
+
+class PromotionResult(BaseModel):
+    order_id: str
+    code: str
+    refund: RefundRef
+
+
 # --- shipping ---------------------------------------------------------------
 
 
