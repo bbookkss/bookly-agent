@@ -1,0 +1,212 @@
+"""The demo console: a customer chat on the left, what the agent is doing on the right.
+
+    uv run uvicorn bookly.web.main:app --port 8000     # then open http://localhost:8000
+                                                       # the Bookly API's docs are at /api/docs
+
+One process serves three things:
+  /          the demo page (static HTML)
+  /chat/...  the agent: one Agent per browser chat, kept in memory
+  /api/...   the Bookly API (the same app the tools call)
+"""
+
+from __future__ import annotations
+
+import hmac
+import secrets
+import threading
+from collections import OrderedDict
+from dataclasses import asdict
+from pathlib import Path
+
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from bookly import config, policy
+from bookly.api import create_app
+from bookly.backend import make_backend
+from bookly.client import BooklyClient
+from bookly.errors import ApiError
+
+STATIC = Path(__file__).parent / "static"
+MAX_CHATS = 200  # oldest chats are dropped beyond this
+
+
+class Message(BaseModel):
+    text: str
+
+
+class Chat:
+    def __init__(self, backend, llm_factory=None):
+        from bookly.agent import Agent
+
+        self.api = BooklyClient.in_process(backend)
+        self.agent = Agent(api=self.api, **({"llm": llm_factory()} if llm_factory else {}))
+        self.lock = threading.Lock()  # one message at a time per chat
+        self.totals = {"model_calls": 0, "input": 0, "cache_read": 0, "cache_write": 0, "output": 0}
+
+
+def _settings() -> dict:
+    s = policy.SETTINGS
+    return {
+        "return_window_days": s.return_window_days,
+        "non_returnable_formats": sorted(s.non_returnable_formats),
+        "late_threshold_business_days": s.late_threshold_business_days,
+        "return_refund_timeline": s.return_refund_timeline,
+        "cancel_refund_timeline": s.cancel_refund_timeline,
+    }
+
+
+def _orders(chat: Chat) -> list[dict]:
+    """The verified customer's orders straight from the API, with what policy says about each."""
+    from bookly.tools import _load_order
+
+    state = chat.agent.state
+    if state.verified_customer_id:
+        ids = [o["order_id"] for o in chat.api.list_orders(state.verified_customer_id)]
+    elif state.verified_guest_order:
+        ids = [state.verified_guest_order]
+    else:
+        return []
+    today = chat.agent.today
+    rows = []
+    for oid in ids:
+        o = _load_order(chat.agent._ctx, oid)
+        checks = policy.check_return_eligibility(o, [], today)
+        if policy.check_cancellation(o).cancellable:
+            note = "can cancel"
+        elif o["status"] == "delivered":
+            eligible = sum(c.eligible for c in checks)
+            returned = sum(1 for i in o["items"] if i.get("return_id"))
+            parts = [f"{eligible} of {len(checks)} returnable"]
+            if returned:
+                parts.append(f"{returned} returned")
+            note = " · ".join(parts)
+        elif policy.is_significantly_late(o, today):
+            note = f"{policy.business_days_late(o, today)} business days late"
+        else:
+            note = o["status"]
+        rows.append({
+            "order_id": oid,
+            "status": o["status"],
+            "placed_at": o["placed_at"],
+            "delivered_at": o["delivered_at"],
+            "items": len(o["items"]),
+            "total": policy.money(policy.order_total_cents(o)),
+            "note": note,
+            "selected": oid == state.selected_order_id,
+        })
+    return rows
+
+
+def _outcome(state) -> str:
+    if state.escalations:
+        return "Handed off"
+    if any(p.status == "pending" for p in state.proposals.values()):
+        return "Waiting on customer"
+    if state.completed_actions:
+        return "Resolved"
+    return "In progress"
+
+
+def _snapshot(chat: Chat) -> dict:
+    state = chat.agent.state
+    return {
+        "state": {
+            "verified_email": state.verified_email,
+            "customer_id": state.verified_customer_id,
+            "guest_order": state.verified_guest_order,
+            "selected_order_id": state.selected_order_id,
+            "failed_verifications": state.failed_verifications,
+            "eligible": {
+                oid: [sku for sku, r in items.items() if r["eligible"]] for oid, items in state.eligibility.items()
+            },
+            "proposals": [asdict(p) for p in state.proposals.values()],
+            "completed_actions": state.completed_actions,
+            "escalations": state.escalations,
+            "outbox": state.outbox,
+        },
+        "outcome": _outcome(state),
+        "orders": _orders(chat),
+        "totals": chat.totals,
+    }
+
+
+# --- the app ------------------------------------------------------------------
+
+
+def create_web_app(backend=None, llm_factory=None, passcode: str | None = None) -> FastAPI:
+    """backend and llm_factory are injectable so tests run without Supabase or the real model."""
+    backend = backend or make_backend()
+    app = FastAPI(title="Bookly demo", docs_url=None, redoc_url=None)
+    app.mount("/api", create_app(backend, api_key=config.api_key()))
+    chats: OrderedDict[str, Chat] = OrderedDict()
+    lock = threading.Lock()
+
+    def _check(given: str | None) -> None:
+        if passcode and not hmac.compare_digest(given or "", passcode):
+            raise HTTPException(401, "Wrong or missing passcode.")
+
+    def _chat(chat_id: str) -> Chat:
+        with lock:
+            chat = chats.get(chat_id)
+        if chat is None:
+            raise HTTPException(404, "This chat has expired. Start a new one.")
+        return chat
+
+
+
+    @app.get("/")
+    def index():
+        return FileResponse(STATIC / "index.html")
+
+
+    @app.get("/config")
+    def get_config():
+        return {
+            "model": config.model_name(),
+            "today": config.today().isoformat(),
+            "data": "Supabase" if config.database_url() else "local data",
+            "passcode_required": passcode is not None,
+        }
+
+
+    @app.post("/chat")
+    def new_chat(x_demo_passcode: str | None = Header(default=None)):
+        """Start a conversation. Re-reads policy.toml and the knowledge docs, so CX edits apply now."""
+        _check(x_demo_passcode)
+        try:
+            policy.reload_settings()
+        except policy.PolicyConfigError as e:
+            raise HTTPException(422, f"policy.toml was not applied: {e}")
+        chat_id = secrets.token_urlsafe(12)
+        chat = Chat(backend, llm_factory)
+        with lock:
+            chats[chat_id] = chat
+            while len(chats) > MAX_CHATS:
+                chats.popitem(last=False)
+        return {"chat_id": chat_id, "settings": _settings(), **_snapshot(chat)}
+
+
+    @app.post("/chat/{chat_id}/message")
+    def send(chat_id: str, body: Message, x_demo_passcode: str | None = Header(default=None)):
+        _check(x_demo_passcode)
+        chat = _chat(chat_id)
+        with chat.lock:
+            result = chat.agent.respond(body.text)
+            for k in chat.totals:
+                chat.totals[k] += result.usage.get(k, 0)
+            return {"reply": result.reply, "trace": result.trace, "usage": result.usage, **_snapshot(chat)}
+
+
+    @app.post("/reset-data")
+    def reset_data(x_demo_passcode: str | None = Header(default=None)):
+        """Put every system back to the seed data (undoes returns, cancellations, tickets)."""
+        _check(x_demo_passcode)
+        try:
+            backend.reset()
+        except ApiError as e:
+            raise HTTPException(500, e.message)
+        return {"ok": True}
+
+    return app

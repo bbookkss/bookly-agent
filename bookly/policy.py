@@ -218,3 +218,11 @@ def business_days_late(order: dict, today: date) -> int:
 
 def is_significantly_late(order: dict, today: date) -> bool:
     return business_days_late(order, today) >= SETTINGS.late_threshold_business_days
+
+
+def reload_settings() -> PolicySettings:
+    """Re-read policy.toml (the demo calls this on every new chat). A bad edit raises
+    PolicyConfigError and the previous values stay in force."""
+    global SETTINGS
+    SETTINGS = PolicySettings.load()
+    return SETTINGS

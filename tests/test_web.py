@@ -1,0 +1,64 @@
+"""The demo console's server, end to end with a scripted fake Claude. No API key, no Supabase."""
+
+from fastapi.testclient import TestClient
+
+from bookly.backend.local import LocalBackend
+from bookly.web.app import create_web_app
+from tests import fake_llm as F
+from tests.conftest import MAYA
+
+
+def web(script, passcode=None):
+    backend = LocalBackend.from_seed()
+    app = create_web_app(backend=backend, llm_factory=lambda: F.FakeLLM(list(script)), passcode=passcode)
+    return TestClient(app), backend
+
+
+def test_page_and_api_docs_are_served():
+    client, _ = web([])
+    assert "Bookly Demo Console" in client.get("/").text
+    assert client.get("/api/openapi.json").json()["info"]["title"] == "Bookly API"
+    assert client.get("/config").json()["data"] == "local data"
+
+
+def test_full_return_through_the_web_endpoints():
+    client, backend = web([
+        F.tools(("verify_customer", {"email": MAYA, "order_id": "BK-1002"})),
+        F.tools(("check_return_eligibility", {"order_id": "BK-1002", "skus": []})),
+        F.tools(("propose_action", {"action": "return", "order_id": "BK-1002", "skus": ["HC-SAS-02"], "reason": "dupe"})),
+        F.tools(("confirm_action", {"proposal_id": "P-1"})),  # too early: blocked
+        F.text("Return Salt and Signal for $28.00. Shall I go ahead?"),
+        F.tools(("confirm_action", {"proposal_id": "P-1"})),
+        F.text("Done. Your return number is RMA-1002-1."),
+    ])
+    chat = client.post("/chat").json()
+    assert chat["settings"]["return_window_days"] == 30 and chat["orders"] == []
+
+    r1 = client.post(f"/chat/{chat['chat_id']}/message", json={"text": "return Salt and Signal, maya.chen@example.com BK-1002"}).json()
+    blocked = [e for e in r1["trace"] if e["type"] == "tool_call" and not e["ok"]]
+    assert blocked[0]["result"]["error"]["code"] == "AWAITING_CUSTOMER_CONFIRMATION"
+    assert r1["outcome"] == "Waiting on customer"
+    assert [o["order_id"] for o in r1["orders"]] == ["BK-1004", "BK-1001", "BK-1002", "BK-1003"]
+    assert next(o for o in r1["orders"] if o["order_id"] == "BK-1002")["selected"] is True
+
+    r2 = client.post(f"/chat/{chat['chat_id']}/message", json={"text": "Yes, go ahead"}).json()
+    assert r2["reply"] == "Done. Your return number is RMA-1002-1."
+    assert r2["outcome"] == "Resolved" and r2["totals"]["model_calls"] == 7
+    assert backend.list_returns("BK-1002")[0]["return_id"] == "RMA-1002-1"
+
+    # Reset puts the data back.
+    assert client.post("/reset-data").json() == {"ok": True}
+    assert backend.list_returns("BK-1002") == []
+
+
+def test_passcode_gate():
+    client, _ = web([], passcode="letmein")
+    assert client.get("/config").json()["passcode_required"] is True
+    assert client.post("/chat").status_code == 401
+    assert client.post("/chat", headers={"X-Demo-Passcode": "letmein"}).status_code == 200
+
+
+def test_unknown_chat_is_a_clear_error():
+    client, _ = web([])
+    r = client.post("/chat/nope/message", json={"text": "hi"})
+    assert r.status_code == 404 and "expired" in r.json()["detail"]

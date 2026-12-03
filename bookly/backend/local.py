@@ -206,6 +206,9 @@ class LocalBackend:
     def set_order_status(self, order_id: str, status: str) -> None:
         self._order(order_id)["status"] = status
 
+    def reset(self) -> None:
+        self.d = copy.deepcopy(seed.load())
+
     # --- internals ------------------------------------------------------
 
     def _customer(self, customer_id: str | None) -> dict | None:

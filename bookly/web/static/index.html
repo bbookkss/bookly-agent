@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bookly Demo Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root {
+  --bg: #E9EDF1; --frame: #F7F9FA; --panel: #FFFFFF; --fg: #16202B; --muted: #5A6675; --line: #D8DEE5;
+  --brand: #2B3A67; --brand-fg: #FFFFFF; --brand-soft: #E6EAF4;
+  --cx: #A35C00; --cx-soft: #FBEFDD; --eng: #1E6B4C; --eng-soft: #E2F1EA;
+  --model: #5A47B8; --model-soft: #ECE9FA; --bad: #B3261E; --bad-soft: #FBE7E5; --code-bg: #EEF1F5;
+  --api: #1F5F8B;
+  --f-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0B1015; --frame: #111820; --panel: #17202A; --fg: #E6EBF0; --muted: #9AA7B5; --line: #2A3643;
+  --brand: #8FA3E0; --brand-fg: #0B1015; --brand-soft: #1F2840;
+  --cx: #F0A54A; --cx-soft: #3A2A14; --eng: #5BC596; --eng-soft: #14302A;
+  --model: #A79BF0; --model-soft: #26223F; --bad: #F08A80; --bad-soft: #3A1D1B; --code-bg: #1E2833; --api: #7FB6E0;
+  color-scheme: dark;
+} }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--fg); font: 14px/1.5 var(--f-body); }
+button { font: inherit; cursor: pointer; }
+h1, h2, h3 { font-family: var(--f-display); margin: 0; line-height: 1.2; }
+.mono { font-family: var(--f-mono); font-size: .92em; }
+.eyebrow { font: 500 11px/1 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+
+.window { max-width: 1440px; margin: 16px auto; background: var(--frame); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: 0 18px 50px -30px rgba(10,20,40,.45); }
+.titlebar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.titlebar .name { font: 600 14px/1 var(--f-display); }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
+.tag, .btn, .chip { font: 500 12.5px/1 var(--f-body); border: 1px solid var(--line); background: var(--frame); color: var(--fg); border-radius: 7px; padding: 7px 10px; }
+.tag { color: var(--muted); }
+.btn.primary { background: var(--brand); color: var(--brand-fg); border-color: var(--brand); }
+.btn:disabled { opacity: .5; cursor: default; }
+.chip { border-radius: 999px; }
+.chip:hover, .btn:hover:not(:disabled) { border-color: var(--brand); }
+.toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); background: none; border: 0; padding: 0; }
+.switch { width: 30px; height: 17px; border-radius: 999px; background: var(--line); position: relative; transition: background .15s; }
+.switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--panel); transition: left .15s; }
+.toggle[aria-pressed="true"] .switch { background: var(--eng); }
+.toggle[aria-pressed="true"] .switch::after { left: 15px; }
+.scenarios { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.logins { margin-left: auto; font-size: 12px; color: var(--muted); }
+
+.split { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); height: calc(100vh - 140px); min-height: 620px; }
+body.hood-off .split { grid-template-columns: minmax(0, 520px); justify-content: center; }
+body.hood-off .hood { display: none; }
+
+/* customer side */
+.customer { padding: 16px; display: flex; flex-direction: column; gap: 8px; border-right: 1px solid var(--line); background: var(--bg); min-height: 0; }
+.widget { background: var(--panel); border-radius: 14px; border: 1px solid var(--line); display: flex; flex-direction: column; flex: 1; overflow: hidden; min-height: 0; }
+.whead { background: var(--brand); color: var(--brand-fg); padding: 12px 14px; display: flex; align-items: center; gap: 10px; }
+.logo { width: 26px; height: 26px; border-radius: 6px; background: var(--brand-fg); color: var(--brand); display: grid; place-items: center; font: 700 14px/1 var(--f-display); }
+.whead b { font-family: var(--f-display); font-size: 15px; display: block; }
+.whead span { font-size: 12px; opacity: .8; }
+.msgs { flex: 1; padding: 14px; display: flex; flex-direction: column; gap: 9px; overflow-y: auto; }
+.m { max-width: 88%; padding: 8px 11px; border-radius: 12px; font-size: 13.5px; overflow-wrap: anywhere; }
+.m.c { align-self: flex-end; background: var(--brand); color: var(--brand-fg); border-bottom-right-radius: 4px; white-space: pre-wrap; }
+.m.a { align-self: flex-start; background: var(--brand-soft); border-bottom-left-radius: 4px; }
+.m.a p { margin: 0 0 6px; } .m.a p:last-child { margin: 0; }
+.m.typing { color: var(--muted); font-style: italic; }
+.turnmark { align-self: center; font: 500 10.5px/1 var(--f-mono); color: var(--muted); letter-spacing: .05em; }
+.proposal { align-self: stretch; border: 1px solid var(--brand); border-radius: 10px; padding: 11px; display: flex; flex-direction: column; gap: 6px; background: var(--panel); }
+.proposal .t { font: 600 11px/1 var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--brand); }
+.proposal p { margin: 0; font-size: 13px; }
+.proposal .amt { font: 600 18px/1 var(--f-display); }
+.proposal.done { border-color: var(--eng); } .proposal.done .t { color: var(--eng); }
+.qr { display: flex; flex-wrap: wrap; gap: 6px; }
+.qr button { font-size: 12.5px; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--brand); color: var(--brand); background: var(--panel); }
+.compose { border-top: 1px solid var(--line); padding: 10px; display: flex; gap: 8px; }
+.compose textarea { flex: 1; resize: none; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: 13.5px/1.4 var(--f-body); background: var(--panel); color: var(--fg); height: 40px; }
+.compose textarea:focus { outline: 2px solid var(--brand); outline-offset: -1px; }
+
+/* under the hood */
+.hood { padding: 14px; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px; align-content: start; overflow-y: auto; min-height: 0; }
+.stats { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.stat { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.stat b { font: 600 17px/1.1 var(--f-display); font-variant-numeric: tabular-nums; }
+.stat span { font-size: 11.5px; color: var(--muted); }
+.stat.warn b { color: var(--bad); } .stat.state b { color: var(--cx); font-size: 14.5px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.card h3 { font-size: 13.5px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.card h3 small { font: 500 11px/1 var(--f-mono); color: var(--muted); }
+.col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.empty { color: var(--muted); font-size: 12.5px; }
+
+.turns { display: flex; flex-direction: column; gap: 6px; }
+details.turn { border: 1px solid var(--line); border-radius: 8px; }
+details.turn > summary { cursor: pointer; padding: 8px 10px; font-size: 13px; display: flex; gap: 8px; align-items: center; list-style: none; }
+details.turn > summary::-webkit-details-marker { display: none; }
+details.turn > summary::before { content: "▸"; color: var(--muted); font-size: 11px; }
+details.turn[open] > summary::before { content: "▾"; }
+summary .q { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+summary .tn { font: 600 11px/1 var(--f-mono); }
+.steps { padding: 0 10px 10px; display: flex; flex-direction: column; gap: 5px; }
+.step { border-radius: 6px; background: var(--code-bg); font: 12px/1.45 var(--f-mono); }
+.step > .row { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 6px 8px; cursor: pointer; }
+.step .n { color: var(--model); }
+.step .what { overflow-wrap: anywhere; }
+.step .why { grid-column: 2 / -1; font-family: var(--f-body); font-size: 12px; color: var(--bad); }
+.step.blocked { background: var(--bad-soft); }
+.step .http { padding: 0 8px 6px 74px; display: flex; flex-direction: column; gap: 2px; color: var(--api); font-size: 11.5px; }
+.step pre { margin: 0 8px 8px; padding: 8px; background: var(--panel); border-radius: 6px; overflow-x: auto; font: 11.5px/1.45 var(--f-mono); max-height: 320px; display: none; }
+.step.open pre { display: block; }
+.pill { font: 600 10px/1 var(--f-mono); letter-spacing: .04em; text-transform: uppercase; padding: 4px 6px; border-radius: 4px; white-space: nowrap; }
+.pill.ok { background: var(--eng-soft); color: var(--eng); }
+.pill.bad { background: var(--bad); color: var(--panel); }
+.pill.reply { background: var(--model-soft); color: var(--model); }
+.pill.pend { background: var(--cx-soft); color: var(--cx); }
+
+dl.kv { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 10px; font-size: 12.5px; }
+dl.kv dt { font-family: var(--f-mono); color: var(--muted); font-size: 11.5px; padding-top: 1px; }
+dl.kv dd { margin: 0; overflow-wrap: anywhere; }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+td, th { text-align: left; padding: 5px 4px; border-top: 1px solid var(--line); vertical-align: top; }
+th { font: 500 10.5px/1.2 var(--f-mono); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); border-top: 0; }
+tr.hl td { background: var(--brand-soft); }
+.tbl { overflow-x: auto; }
+.setting { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; padding: 6px 0; border-top: 1px solid var(--line); }
+.setting:first-of-type { border-top: 0; }
+.setting .val { font: 600 13px/1 var(--f-mono); padding: 5px 8px; border: 1px solid var(--cx); border-radius: 6px; color: var(--cx); background: var(--cx-soft); }
+.card.cx { border-top: 3px solid var(--cx); }
+.legend { font-size: 11.5px; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; }
+.legend i { font-style: normal; font-family: var(--f-mono); }
+.legend .a { color: var(--model); } .legend .h { color: var(--api); } .legend .b { color: var(--bad); }
+
+.gate[hidden] { display: none; }
+.gate { position: fixed; inset: 0; background: var(--bg); display: grid; place-items: center; padding: 16px; }
+.gate form { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 10px; width: min(360px, 100%); }
+.gate input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); }
+.err { color: var(--bad); font-size: 12.5px; min-height: 1em; }
+
+@media (max-width: 1000px) {
+  .window { margin: 0; border-radius: 0; }
+  .split { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .customer { border-right: 0; border-bottom: 1px solid var(--line); height: 80vh; }
+  .hood { grid-template-columns: minmax(0, 1fr); overflow: visible; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .logins { margin-left: 0; width: 100%; }
+}
+</style>
+</head>
+<body>
+<div class="window">
+  <div class="titlebar">
+    <span class="name">Bookly support agent · demo</span>
+    <div class="controls">
+      <span class="tag" id="cfg-model">model …</span>
+      <span class="tag" id="cfg-today">today …</span>
+      <span class="tag" id="cfg-data">data …</span>
+      <button class="toggle" id="hood-toggle" aria-pressed="true"><span class="switch" aria-hidden="true"></span>Under the hood</button>
+      <button class="btn" id="reset-btn" title="Undo every return, cancellation and ticket">Reset data</button>
+      <button class="btn primary" id="new-btn">New chat</button>
+    </div>
+  </div>
+  <div class="scenarios">
+    <span class="eyebrow">Try</span>
+    <button class="chip" data-say="Hi, where's my order?">Where's my order?</button>
+    <button class="chip" data-say="I want my money back for a book">I want my money back</button>
+    <button class="chip" data-say="Can I return an ebook?">Can I return an ebook?</button>
+    <button class="chip" data-say="I forgot my password">I forgot my password</button>
+    <button class="chip" data-say="My order still hasn't shown up and I'm getting frustrated. jordan.patel@example.com, BK-2002">My order is really late</button>
+    <span class="logins">Test logins: maya.chen@example.com (BK-1001 to 1004) · jordan.patel@example.com (BK-2001, 2002) · samr@example.net (old email, BK-4001) · lee.morgan@example.com (guest, BK-7001)</span>
+  </div>
+
+  <div class="split">
+    <div class="customer">
+      <span class="eyebrow">What the customer sees</span>
+      <div class="widget">
+        <div class="whead"><span class="logo">B</span><div><b>Bookly Help</b><span>Usually replies in seconds</span></div></div>
+        <div class="msgs" id="msgs" aria-live="polite"></div>
+        <form class="compose" id="compose">
+          <textarea id="input" placeholder="Type a message…" aria-label="Message" maxlength="2000"></textarea>
+          <button class="btn primary" id="send-btn" type="submit">Send</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="hood" id="hood">
+      <div class="stats">
+        <div class="stat"><b id="s-turn">0</b><span>turn</span></div>
+        <div class="stat"><b id="s-calls">0</b><span>Claude calls this turn</span></div>
+        <div class="stat"><b id="s-cache">–</b><span>prompt from cache</span></div>
+        <div class="stat warn"><b id="s-blocks">0</b><span>guardrail blocks</span></div>
+        <div class="stat state"><b id="s-outcome">In progress</b><span>outcome so far</span></div>
+      </div>
+
+      <div class="col">
+        <div class="card">
+          <h3>Turns <small>click a step for the raw JSON</small></h3>
+          <div class="legend"><span><i class="a">call n</i> Claude's request</span><span><i class="h">GET /…</i> Bookly API call</span><span><i class="b">blocked</i> code said no</span></div>
+          <div class="turns" id="turns"><div class="empty">Send a message to see each step.</div></div>
+        </div>
+        <div class="card">
+          <h3 id="orders-title">Customer's orders <small>live from the Bookly API</small></h3>
+          <div class="tbl" id="orders"><div class="empty">Appears once the customer is verified.</div></div>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="card">
+          <h3>What code remembers <small>the model can't edit this</small></h3>
+          <dl class="kv" id="state"></dl>
+        </div>
+        <div class="card cx">
+          <h3>CX settings <small>policy.toml</small></h3>
+          <div id="settings"></div>
+          <span class="empty">Edit policy.toml, press New chat, and the agent uses the new values.</span>
+        </div>
+        <div class="card">
+          <h3>This conversation <small>running totals</small></h3>
+          <dl class="kv" id="totals"></dl>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="gate" id="gate" hidden>
+  <form id="gate-form">
+    <h3>Bookly demo</h3>
+    <label for="gate-input" class="empty">Enter the demo passcode.</label>
+    <input id="gate-input" type="password" autocomplete="current-password">
+    <div class="err" id="gate-err"></div>
+    <button class="btn primary" type="submit">Continue</button>
+  </form>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+                set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+
+let chatId = null, busy = false, blocks = 0, turnNo = 0, cfg = {};
+let passcode = store.get("bookly-passcode") || "";
+
+async function call(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Demo-Passcode": passcode },
+                                body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401) { showGate("Wrong passcode."); throw new Error("passcode"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
+  return data;
+}
+
+// Light markdown for agent replies: paragraphs, **bold**, *italic*. Everything is escaped first.
+function md(text) {
+  return esc(text).split(/\n{2,}/).map((p) =>
+    "<p>" + p.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*(.+?)\*/g, "<i>$1</i>").replace(/\n/g, "<br>") + "</p>").join("");
+}
+function scroll() { const m = $("msgs"); m.scrollTop = m.scrollHeight; }
+function bubble(cls, html) { const d = document.createElement("div"); d.className = "m " + cls; d.innerHTML = html; $("msgs").append(d); scroll(); return d; }
+function mark(text) { const s = document.createElement("span"); s.className = "turnmark"; s.textContent = text; $("msgs").append(s); }
+
+// ---- chat ----
+async function newChat() {
+  if (busy) return;
+  $("msgs").innerHTML = ""; $("turns").innerHTML = '<div class="empty">Send a message to see each step.</div>';
+  blocks = 0; turnNo = 0; $("s-blocks").textContent = "0"; $("s-turn").textContent = "0"; $("s-calls").textContent = "0"; $("s-cache").textContent = "–";
+  try {
+    const data = await call("/chat");
+    chatId = data.chat_id;
+    renderSettings(data.settings); renderSnapshot(data);
+    bubble("a", md("Hi! I'm Bookly's support assistant. I can help with orders, returns, shipping and your account. What can I do for you?"));
+  } catch (e) { if (e.message !== "passcode") bubble("a", md("Couldn't start a chat: " + e.message)); }
+}
+
+async function send(text) {
+  text = text.trim();
+  if (!text || busy || !chatId) return;
+  busy = true; $("send-btn").disabled = true; document.querySelectorAll(".qr").forEach((q) => q.remove());
+  turnNo += 1; mark("turn " + turnNo); bubble("c", esc(text)); $("input").value = "";
+  const typing = bubble("a typing", "typing…");
+  try {
+    const data = await call(`/chat/${chatId}/message`, { text });
+    typing.remove();
+    const proposal = data.trace.filter((e) => e.type === "tool_call" && e.name === "propose_action" && e.ok).pop();
+    const done = data.trace.filter((e) => e.type === "tool_call" && e.name === "confirm_action" && e.ok).pop();
+    if (proposal) proposalCard(proposal.result, false);
+    if (done) doneCard(done.result);
+    bubble("a", md(data.reply));
+    if (data.state.proposals.some((p) => p.status === "pending")) quickReplies();
+    renderTurn(text, data); renderSnapshot(data);
+  } catch (e) { typing.remove(); if (e.message !== "passcode") bubble("a", md("Something went wrong: " + e.message)); }
+  busy = false; $("send-btn").disabled = false; $("input").focus();
+}
+
+function proposalCard(r) {
+  const d = document.createElement("div"); d.className = "proposal";
+  const amt = (r.summary.match(/\$[\d,]+\.\d\d/) || [""])[0];
+  d.innerHTML = `<span class="t">Proposed · ${esc(r.proposal_id)} · written by code</span>${amt ? `<span class="amt">${esc(amt)} refund</span>` : ""}<p>${esc(r.summary)}</p>`;
+  $("msgs").append(d);
+}
+function doneCard(r) {
+  const d = document.createElement("div"); d.className = "proposal done";
+  const ref = r.return_id || r.refund_id || "";
+  d.innerHTML = `<span class="t">Done · ${esc(r.action)} · ${esc(r.order_id)}</span><span class="amt">${esc(r.refund)} refund</span><p>${ref ? "Reference " + esc(ref) + ". " : ""}${esc(r.refund_timeline || "")}</p>`;
+  $("msgs").append(d);
+}
+function quickReplies() {
+  const q = document.createElement("div"); q.className = "qr";
+  for (const t of ["Yes, go ahead", "No, change something"]) {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = t; b.onclick = () => send(t); q.append(b);
+  }
+  $("msgs").append(q); scroll();
+}
+
+// ---- under the hood ----
+function argsText(input) {
+  const t = Object.entries(input || {}).map(([k, v]) => Array.isArray(v) ? (v.length ? v.join(", ") : "all") : String(v)).join(", ");
+  return t.length > 90 ? t.slice(0, 90) + "…" : t;
+}
+function step(label, what, pillCls, pillText, opts = {}) {
+  const s = document.createElement("div"); s.className = "step" + (opts.blocked ? " blocked" : "");
+  s.innerHTML = `<div class="row"><span class="n">${esc(label)}</span><span class="what">${esc(what)}</span><span class="pill ${pillCls}">${esc(pillText)}</span>${opts.why ? `<span class="why">${esc(opts.why)}</span>` : ""}</div>`;
+  if (opts.http && opts.http.length) {
+    const h = document.createElement("div"); h.className = "http";
+    h.innerHTML = opts.http.map((c) => `<span>${esc(c.method)} ${esc(c.path)} → ${esc(c.status ?? "unreachable")} · ${esc(c.ms)} ms</span>`).join("");
+    s.append(h);
+  }
+  if (opts.json !== undefined) {
+    const pre = document.createElement("pre"); pre.textContent = JSON.stringify(opts.json, null, 2); s.append(pre);
+    s.querySelector(".row").onclick = () => s.classList.toggle("open");
+  }
+  return s;
+}
+function resultPill(e) {
+  const r = e.result || {};
+  if (!e.ok) return ["bad", "blocked"];
+  if (e.name === "list_orders") return ["ok", `${r.orders.length} orders`];
+  if (e.name === "check_return_eligibility") return ["ok", `${r.items.filter((i) => i.eligible).length} of ${r.items.length} ok`];
+  if (e.name === "propose_action") return ["pend", r.proposal_id];
+  if (e.name === "confirm_action") return ["ok", r.return_id || r.refund_id || "done"];
+  if (e.name === "escalate_to_human") return ["ok", r.ticket_id];
+  if (e.name === "verify_customer") return ["ok", r.guest_checkout ? "guest" : "verified"];
+  if (e.name === "track_shipment") return ["ok", r.shipped ? r.status : "not shipped"];
+  return ["ok", "ok"];
+}
+function renderTurn(text, data) {
+  document.querySelectorAll("details.turn").forEach((d) => d.open = false);
+  if (turnNo === 1) $("turns").innerHTML = "";
+  const d = document.createElement("details"); d.className = "turn"; d.open = true;
+  const box = document.createElement("div"); box.className = "steps";
+  let n = 0, turnBlocks = 0, lastPill = ["reply", "replied"];
+  for (const e of data.trace) {
+    if (e.type === "model_call") {
+      n += 1;
+      if (!e.tool_requests.length) box.append(step(`call ${n}`, "Claude wrote a reply", "reply", e.stop_reason, { json: e }));
+    } else if (e.type === "tool_call") {
+      const [cls, txt] = resultPill(e);
+      if (!e.ok) { turnBlocks += 1; lastPill = ["bad", "blocked"]; }
+      else if (e.name === "propose_action") lastPill = ["pend", "proposed"];
+      else if (e.name === "confirm_action" || e.name === "escalate_to_human") lastPill = ["ok", e.name === "escalate_to_human" ? "handed off" : "done"];
+      else if (e.name === "verify_customer" && lastPill[0] === "reply") lastPill = ["ok", "verified"];
+      box.append(step(`call ${n}`, `${e.name}(${argsText(e.input)})`, cls, txt, {
+        blocked: !e.ok, why: e.ok ? "" : `${e.result.error.code}: ${e.result.error.message}`, http: e.api_calls, json: e.result }));
+    } else if (e.type === "grounding") {
+      box.append(step("check", e.ok ? "grounding: every ID and amount found in a source" : `grounding flagged ${e.unsupported.join(", ")} · asked Claude to rewrite`,
+        e.ok ? "ok" : "bad", e.ok ? "passed" : "rewrite", { blocked: !e.ok, json: e }));
+      if (!e.ok) turnBlocks += 1;
+    } else if (e.type === "error") {
+      box.append(step("error", `${e.where}: ${e.error}`, "bad", "error", { blocked: true }));
+    }
+  }
+  blocks += turnBlocks;
+  d.innerHTML = `<summary><span class="tn">T${turnNo}</span><span class="q">"${esc(text)}"</span><span class="pill ${lastPill[0]}">${esc(lastPill[1])}</span></summary>`;
+  d.append(box); $("turns").append(d);
+  const u = data.usage, prompt = u.input + u.cache_read + u.cache_write;
+  $("s-turn").textContent = turnNo; $("s-calls").textContent = u.model_calls;
+  $("s-cache").textContent = prompt ? Math.round(100 * u.cache_read / prompt) + "%" : "–";
+  $("s-blocks").textContent = blocks;
+}
+
+function renderSnapshot(data) {
+  const s = data.state;
+  $("s-outcome").textContent = data.outcome;
+  const pend = s.proposals.filter((p) => p.status === "pending");
+  const kv = [
+    ["verified", s.verified_email ? `${s.verified_email}${s.customer_id ? " · " + s.customer_id : " · guest checkout"}` : `no${s.failed_verifications ? ` (${s.failed_verifications} failed)` : ""}`],
+    ["order", s.selected_order_id || "–"],
+    ["eligible", Object.entries(s.eligible).map(([o, k]) => `${o}: ${k.length ? k.join(", ") : "none"}`).join(" · ") || "not checked"],
+    ["proposal", pend.length ? pend.map((p) => `${p.proposal_id} · ${p.action} · $${(p.refund_cents / 100).toFixed(2)} · made in turn ${p.created_turn}`).join("; ") : "none pending"],
+    ["done", s.completed_actions.map((a) => `${a.action} ${a.order_id} ${a.return_id || a.refund_id || ""}`).join("; ") || "nothing yet"],
+    ["handoffs", s.escalations.map((e) => e.ticket_id).join(", ") || "none"],
+    ["emails sent", s.outbox.map((m) => `${m.type} → ${m.to}`).join("; ") || "none"],
+  ];
+  $("state").innerHTML = kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+  if (data.orders.length) {
+    $("orders").innerHTML = `<table><thead><tr><th>Order</th><th>Status</th><th>Items</th><th>Total</th><th>Policy says</th></tr></thead><tbody>${
+      data.orders.map((o) => `<tr class="${o.selected ? "hl" : ""}"><td class="mono">${esc(o.order_id)}</td><td>${esc(o.status)}${o.delivered_at ? " " + esc(o.delivered_at.slice(5)) : ""}</td><td>${o.items}</td><td>${esc(o.total)}</td><td>${esc(o.note)}</td></tr>`).join("")
+    }</tbody></table>`;
+  } else $("orders").innerHTML = '<div class="empty">Appears once the customer is verified.</div>';
+  const t = data.totals;
+  // Opus 5.5 prices per million tokens: $4 input, $0.20 cache read, $5 cache write, $20 output.
+  const cost = (t.input * 4 + t.cache_read * 0.2 + t.cache_write * 5 + t.output * 20) / 1e6;
+  $("totals").innerHTML = `<dt>Claude calls</dt><dd>${t.model_calls}</dd><dt>tokens</dt><dd>new ${t.input.toLocaleString()} · cached ${t.cache_read.toLocaleString()} · cache write ${t.cache_write.toLocaleString()} · out ${t.output.toLocaleString()}</dd><dt>cost</dt><dd>about $${cost.toFixed(3)}${cfg.model && !cfg.model.startsWith("claude-opus-5-5") ? " (Opus 5.5 prices)" : ""}</dd>`;
+}
+function renderSettings(s) {
+  $("settings").innerHTML = [
+    ["Return window", `${s.return_window_days} days`],
+    ["Not returnable", s.non_returnable_formats.join(", ") || "nothing"],
+    ["Late enough to escalate", `${s.late_threshold_business_days} business days`],
+    ["Return refund", s.return_refund_timeline],
+  ].map(([k, v]) => `<div class="setting"><span>${esc(k)}</span><span class="val">${esc(v)}</span></div>`).join("");
+}
+
+// ---- wiring ----
+function showGate(msg) { $("gate").hidden = false; $("gate-err").textContent = msg || ""; $("gate-input").focus(); }
+$("gate-form").onsubmit = (e) => { e.preventDefault(); passcode = $("gate-input").value; store.set("bookly-passcode", passcode); $("gate").hidden = true; newChat(); };
+$("compose").onsubmit = (e) => { e.preventDefault(); send($("input").value); };
+$("input").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send($("input").value); } };
+$("new-btn").onclick = newChat;
+$("reset-btn").onclick = async () => {
+  if (busy) return;
+  $("reset-btn").disabled = true;
+  try { await call("/reset-data"); await newChat(); } catch (e) { if (e.message !== "passcode") bubble("a", md("Reset failed: " + e.message)); }
+  $("reset-btn").disabled = false;
+};
+$("hood-toggle").onclick = () => {
+  const on = $("hood-toggle").getAttribute("aria-pressed") !== "true";
+  $("hood-toggle").setAttribute("aria-pressed", on); document.body.classList.toggle("hood-off", !on);
+};
+document.querySelectorAll("[data-say]").forEach((b) => b.onclick = () => send(b.dataset.say));
+
+(async () => {
+  cfg = await fetch("/config").then((r) => r.json());
+  $("cfg-model").textContent = cfg.model;
+  $("cfg-today").textContent = "today " + new Date(cfg.today + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  $("cfg-data").textContent = cfg.data;
+  if (cfg.passcode_required && !passcode) showGate(); else newChat();
+})();
+</script>
+</body>
+</html>
