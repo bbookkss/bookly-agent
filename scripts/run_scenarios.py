@@ -21,6 +21,10 @@ SCENARIOS = {
         "Hi, where's my order?",
         "maya.chen@example.com, order BK-1001",
     ],
+    # Ambiguous request: "money back" could be a return or a cancellation, across four orders.
+    "clarify": [
+        "I'd like my money back on a recent order. My email is maya.chen@example.com and an old order number is BK-1003.",
+    ],
     # Multi-turn money action: eligibility, proposal, confirmation on a later turn.
     "return": [
         "I want my money back for a book",
