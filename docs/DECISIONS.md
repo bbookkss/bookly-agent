@@ -155,6 +155,53 @@ costs latency and money on every reply.
 they're the easiest to check with a regular expression. Cheap, deterministic, and it never blocks a
 correct reply.
 
+## 9. Tools call an API, never the database
+
+**Chose:** Bookly's data lives in five systems (accounts, orders, shipping, returns, support), each
+its own Postgres schema behind its own API router. The agent's tools make HTTP calls to that API;
+they never hold a database connection. Only `accounts` stores emails; everything else links by
+customer ID.
+
+**Traded off:** More code (a router per system) and an extra hop per tool call. A single
+`get_order` now assembles one order from three systems.
+
+**Why:** It's how a real deployment works: the agent gets API access to a retailer's systems, not a
+database login. It also gives three layers of protection, each catching a different failure:
+
+| Layer | Stops |
+|---|---|
+| Tool (no customer ID parameter, verification required) | Claude asking for another customer's data |
+| Endpoint (one fixed query, only the parameters it defines) | Any request nobody designed for, including injection |
+| Database (locked to the API; "an item can only be returned once") | A bug in our own code, or anyone going around the API |
+
+Prompt injection can change what Claude *says*; it can't change what the tools *allow*.
+
+Who enforces which rule follows who would own it at a real company: data-integrity rules ("can't
+return an item twice", "only processing orders can be cancelled") live in the API, because every
+app must respect them. Support policy (30 days, ebooks, the late threshold) stays in the agent's
+policy layer, because the CX team tunes it. Swapping one system for the real vendor means
+replacing one router.
+
+## 10. Identity is messier than one email
+
+**Chose:** Verification matches current and past emails, supports guest checkout (an order with
+no account), and never merges two accounts that belong to the same person. An old email verifies,
+and the agent tells the customer where confirmations now go, masked (`s***@example.com`). Guests
+can check status and tracking; returns and cancellations for guest orders go to a person.
+
+**Why:** These are the cases that break support bots in production: the customer who changed
+email, the one who checked out as a guest, the one with a work and a personal account. Each has a
+customer in the seed data and a test.
+
+## 11. Read the file first
+
+**Chose:** Verification returns the customer's open tickets. The agent acknowledges an earlier
+contact ("I can see you contacted us on November 24") instead of making the customer explain
+again, and a repeat hand-off adds to the open ticket instead of opening a second one.
+
+**Why:** The most frustrating support experience is repeating yourself. The data is already
+there; reading it up front costs one API call.
+
 ## Assumptions
 
 - Returns are whole line items (a qty of 2 returns both copies).
