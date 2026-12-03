@@ -31,6 +31,12 @@ SCENARIOS = {
     "late_order": [
         "My order still hasn't shown up and I'm getting frustrated. jordan.patel@example.com, BK-2002",
     ],
+    # Details up front: the customer describes the order; the agent finds it from those clues.
+    "details_up_front": [
+        "Hi",
+        "My order from last week still hasn't shown up",
+        "sam.rivera@example.com, my old order number was BK-4001",
+    ],
     # Changed email: verifies with the old address, agent points to the current one.
     "old_email": [
         "Can I return the owl book? I'm samr@example.net, order BK-4001",
