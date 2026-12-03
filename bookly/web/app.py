@@ -49,6 +49,12 @@ class Chat:
         self.settings: dict = {}
 
 
+def _has_api_key() -> bool:
+    """A real-looking key, not empty and not the placeholder from an old .env.example."""
+    key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    return key.startswith("sk-") and key not in {"sk-ant-...", "sk-ant-"}
+
+
 def _settings() -> dict:
     s = policy.SETTINGS
     return {
@@ -179,7 +185,7 @@ def create_web_app(backend=None, llm_factory=None, passcode: str | None = None) 
             "today": config.today().isoformat(),
             "data": "Supabase" if config.database_url() else "local data",
             "passcode_required": passcode is not None,
-        "api_key_set": bool(os.environ.get("ANTHROPIC_API_KEY")) or llm_factory is not None,
+        "api_key_set": _has_api_key() or llm_factory is not None,
         "promotion": {
             "code": policy.SETTINGS.promo_code,
             "percent_off": policy.SETTINGS.promo_percent_off,
@@ -193,7 +199,7 @@ def create_web_app(backend=None, llm_factory=None, passcode: str | None = None) 
     def new_chat(x_demo_passcode: str | None = Header(default=None)):
         """Start a conversation. Re-reads policy.toml and the knowledge docs, so CX edits apply now."""
         _check(x_demo_passcode)
-        if llm_factory is None and not os.environ.get("ANTHROPIC_API_KEY"):
+        if llm_factory is None and not _has_api_key():
             raise HTTPException(503, "No ANTHROPIC_API_KEY set. Add it to .env and restart the server.")
         try:
             policy.reload_settings()
