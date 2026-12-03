@@ -79,7 +79,7 @@ body.chat-open .launcher { display: none; }
 body.chat-open .panel { display: flex; animation: pop .18s ease-out; }
 @keyframes pop { from { opacity: 0; transform: scale(.96) translateY(8px); } to { opacity: 1; transform: none; } }
 .phead { background: var(--green); color: var(--green-fg); padding: 14px 14px 14px 16px; display: flex; align-items: center; gap: 10px; }
-.avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--green-fg); color: var(--green); display: grid; place-items: center; font: 600 17px var(--serif); flex: none; }
+.avatar { width: 36px; height: 36px; flex: none; display: grid; place-items: center; }
 .phead .who { flex: 1; min-width: 0; }
 .phead b { display: block; font-size: 15px; }
 .phead span { font-size: 12px; opacity: .85; display: flex; align-items: center; gap: 6px; }
@@ -98,6 +98,23 @@ body.chat-open .panel { display: flex; animation: pop .18s ease-out; }
 .m.a { align-self: flex-start; background: var(--card); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
 .m.a p { margin: 0 0 7px; } .m.a p:last-child { margin: 0; }
 .m.a ul { margin: 4px 0 7px; padding-left: 18px; }
+/* the animated helper: a small book with a face */
+.face { width: 34px; height: 34px; flex: none; overflow: visible; }
+.face .cover { fill: #FFFFFF; } .face .spine { fill: #CFE0D6; }
+.face .eyes ellipse { fill: var(--green); transform-box: fill-box; transform-origin: center; animation: blinkeye 4.5s infinite; }
+.face .smile { fill: none; stroke: var(--green); stroke-width: 2; stroke-linecap: round; }
+@keyframes blinkeye { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+.status .face .cover { fill: var(--green); } .status .face .spine { fill: #173528; }
+.status .face .eyes ellipse, .status .face .smile { fill: #FFFFFF; stroke: #FFFFFF; }
+.status .face .smile { fill: none; }
+.status .face { animation: bob 1.1s ease-in-out infinite; }
+.status .face .eyes { animation: glance 2.4s ease-in-out infinite; }
+@keyframes bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-2px) rotate(-3deg); } }
+@keyframes glance { 0%, 100% { transform: translateX(0); } 30% { transform: translateX(-2px); } 65% { transform: translateX(2px); } }
+.status { align-self: flex-start; display: flex; align-items: center; gap: 10px; padding: 4px 2px; }
+.status .line { font-size: 13.5px; color: var(--muted); font-style: italic; transition: opacity .18s; }
+.status .line.fade { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .face, .face * { animation: none !important; } }
 .typing { align-self: flex-start; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: flex; gap: 4px; }
 .typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: blink 1.2s infinite; }
 .typing i:nth-child(2) { animation-delay: .2s; } .typing i:nth-child(3) { animation-delay: .4s; }
@@ -187,7 +204,7 @@ body.chat-open .panel { display: flex; animation: pop .18s ease-out; }
 </button>
 <div class="panel" id="panel" role="dialog" aria-label="Bookly Help chat">
   <div class="phead">
-    <div class="avatar" aria-hidden="true">B</div>
+    <div class="avatar"><svg class="face" viewBox="0 0 40 40" aria-hidden="true"><rect x="5" y="4" width="30" height="32" rx="4" class="cover"/><rect x="5" y="4" width="5" height="32" rx="2" class="spine"/><g class="eyes"><ellipse cx="18" cy="17" rx="2.4" ry="3"/><ellipse cx="27" cy="17" rx="2.4" ry="3"/></g><path d="M17 25 q5 4 10 0" class="smile"/></svg></div>
     <div class="who"><b>Bookly Help</b><span>AI assistant · replies in seconds</span></div>
     <button class="iconbtn" id="menu-btn" aria-label="More options">
       <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
@@ -290,9 +307,9 @@ async function send(text) {
   busy = true; $("send").disabled = true;
   document.querySelectorAll(".chips").forEach((c) => c.remove());
   bubble("c", esc(text)); $("input").value = ""; autosize();
-  const typing = add(Object.assign(document.createElement("div"), { className: "typing", innerHTML: "<i></i><i></i><i></i>" }));
+  const typing = statusRow();
   try {
-    const data = await call(`/chat/${chatId}/message`, { text });
+    const data = await streamTurn(text, typing.say);
     typing.remove();
     const tool = (name) => data.trace.filter((e) => e.type === "tool_call" && e.name === name && e.ok).pop();
     const proposal = tool("propose_action"), done = tool("confirm_action");
@@ -312,6 +329,51 @@ async function send(text) {
     if (data.state.proposals.some((p) => p.status === "pending")) chips(["Yes, go ahead", "No, change something"], send);
   } catch (e) { typing.remove(); if (e.message !== "passcode") notice(e.message); }
   busy = false; $("send").disabled = false; $("input").focus();
+}
+
+// The helper's status line. Each label stays up long enough to read, even when a step is fast.
+function statusRow() {
+  const row = document.createElement("div"); row.className = "status"; row.setAttribute("role", "status");
+  row.innerHTML = `<svg class="face" viewBox="0 0 40 40" aria-hidden="true"><rect x="5" y="4" width="30" height="32" rx="4" class="cover"/><rect x="5" y="4" width="5" height="32" rx="2" class="spine"/><g class="eyes"><ellipse cx="18" cy="17" rx="2.4" ry="3"/><ellipse cx="27" cy="17" rx="2.4" ry="3"/></g><path d="M17 25 q5 4 10 0" class="smile"/></svg><span class="line">Thumbing through the stacks…</span>`;
+  add(row);
+  const line = row.querySelector(".line");
+  let shownAt = 0, pending = [], timer = null;
+  const show = (text) => { line.classList.add("fade"); setTimeout(() => { line.textContent = text; line.classList.remove("fade"); scroll(); }, 160); shownAt = Date.now(); };
+  const pump = () => {
+    timer = null;
+    if (!pending.length) return;
+    const wait = 900 - (Date.now() - shownAt);
+    if (wait > 0) { timer = setTimeout(pump, wait); return; }
+    show(pending.shift()); if (pending.length) timer = setTimeout(pump, 900);
+  };
+  shownAt = Date.now();
+  return { say(text) { if (text && text !== pending.at(-1)) { pending.push(text); if (pending.length > 3) pending.splice(0, pending.length - 3); if (!timer) pump(); } },
+           remove() { clearTimeout(timer); row.remove(); } };
+}
+
+// Send a message and read the reply as a stream: status lines first, the full result last.
+async function streamTurn(text, onStatus) {
+  const r = await fetch(`/chat/${chatId}/stream`, { method: "POST",
+    headers: { "Content-Type": "application/json", "X-Demo-Passcode": passcode }, body: JSON.stringify({ text }) });
+  if (r.status === 401) { askPasscode(); throw new Error("passcode"); }
+  if (!r.ok || !r.body) { const d = await r.json().catch(() => ({})); throw new Error(d.detail || `Something went wrong (${r.status}).`); }
+  const reader = r.body.getReader(), decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let nl;
+    while ((nl = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, nl).trim(); buffer = buffer.slice(nl + 1);
+      if (!line) continue;
+      const event = JSON.parse(line);
+      if (event.type === "status") onStatus(event.label);
+      else if (event.type === "done") return event;
+      else if (event.type === "error") throw new Error("The assistant hit a problem. Please try again.");
+    }
+  }
+  throw new Error("The connection closed early. Please try again.");
 }
 
 function askPasscode() {

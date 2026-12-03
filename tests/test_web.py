@@ -76,3 +76,27 @@ def test_missing_api_key_is_a_clear_message(monkeypatch):
     assert client.get("/config").json()["api_key_set"] is False
     r = client.post("/chat")
     assert r.status_code == 503 and "ANTHROPIC_API_KEY" in r.json()["detail"]
+
+
+def test_streaming_sends_status_lines_then_the_reply():
+    import json
+    client, _ = web([
+        F.tools(("verify_customer", {"email": MAYA, "order_id": "BK-1002"})),
+        F.tools(("get_order", {"order_id": "BK-1002"})),
+        F.text("BK-1002 was delivered on November 20."),
+    ])
+    chat = client.post("/chat").json()
+    lines = [json.loads(l) for l in client.post(f"/chat/{chat['chat_id']}/stream", json={"text": "status of BK-1002, maya.chen@example.com"}).text.splitlines()]
+    labels = [l["label"] for l in lines if l["type"] == "status"]
+    assert "Confirming it's you…" in labels and "Looking up BK-1002…" in labels
+    assert labels.index("Confirming it's you…") < labels.index("Looking up BK-1002…")
+    assert lines[-1]["type"] == "done" and lines[-1]["reply"] == "BK-1002 was delivered on November 20."
+    # The history and the console see it like any other turn.
+    assert client.get(f"/chat/{chat['chat_id']}").json()["history"][0]["reply"] == lines[-1]["reply"]
+
+
+def test_status_labels_come_from_code_not_a_model():
+    from bookly.web import progress
+    assert progress.label({"type": "model_call", "tool_requests": [{"name": "track_shipment", "input": {"order_id": "BK-2002"}}]}) == "Checking tracking for BK-2002…"
+    assert progress.label({"type": "model_call", "tool_requests": []}) is None
+    assert progress.label({"type": "turn"}) in progress.THINKING

@@ -12,6 +12,8 @@ One process serves three things:
 from __future__ import annotations
 
 import hmac
+import json
+import queue
 import os
 import secrets
 import threading
@@ -20,10 +22,11 @@ from dataclasses import asdict
 from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
 from bookly import config, policy
+from bookly.web import progress
 from bookly.api import create_app
 from bookly.backend import make_backend
 from bookly.client import BooklyClient
@@ -226,6 +229,40 @@ def create_web_app(backend=None, llm_factory=None, passcode: str | None = None) 
             turn = {"text": body.text, "reply": result.reply, "trace": result.trace, "usage": result.usage}
             chat.history.append(turn)
             return {**turn, **_snapshot(chat)}
+
+    @app.post("/chat/{chat_id}/stream")
+    def send_streaming(chat_id: str, body: Message, x_demo_passcode: str | None = Header(default=None)):
+        """Same as /message, but streams one-line status updates while the agent works (NDJSON),
+        then the full result as the last line."""
+        _check(x_demo_passcode)
+        chat = _chat(chat_id)
+        events: queue.Queue = queue.Queue()
+
+        def work() -> None:
+            with chat.lock:
+                chat.agent.on_event = lambda e: (lbl := progress.label(e)) and events.put({"type": "status", "label": lbl})
+                try:
+                    result = chat.agent.respond(body.text)
+                    for k in chat.totals:
+                        chat.totals[k] += result.usage.get(k, 0)
+                    turn = {"text": body.text, "reply": result.reply, "trace": result.trace, "usage": result.usage}
+                    chat.history.append(turn)
+                    events.put({"type": "done", **turn, **_snapshot(chat)})
+                except Exception as e:  # report instead of leaving the browser waiting
+                    events.put({"type": "error", "detail": f"{type(e).__name__}"})
+                finally:
+                    chat.agent.on_event = None
+
+        threading.Thread(target=work, daemon=True).start()
+
+        def stream():
+            while True:
+                event = events.get()
+                yield json.dumps(event, default=str) + "\n"
+                if event["type"] in ("done", "error"):
+                    return
+
+        return StreamingResponse(stream(), media_type="application/x-ndjson")
 
     @app.get("/chat/{chat_id}")
     def chat_history(chat_id: str, x_demo_passcode: str | None = Header(default=None)):

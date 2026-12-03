@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
 import anthropic
 
@@ -78,6 +78,8 @@ class Agent:
     messages: list[dict] = field(default_factory=list)
     # Everything the agent may quote facts from: tool results, knowledge base, customer text.
     _sources: list[str] = field(default_factory=list)
+    # Called with each trace event as it happens (the web widget streams these as progress).
+    on_event: Callable[[dict], None] | None = None
 
     def __post_init__(self) -> None:
         self.system_prompt = build_system_prompt(self.today)
@@ -112,7 +114,7 @@ class Agent:
     # -- the turn ------------------------------------------------------------------
 
     def respond(self, customer_text: str) -> TurnResult:
-        trace: list[dict] = []
+        trace: list[dict] = _LiveTrace(self.on_event)
         usage = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "model_calls": 0}
 
         def done(reply: str) -> TurnResult:
@@ -233,3 +235,19 @@ def _add_usage(total: dict, response: Any) -> None:
         total[k] += v
     total["model_calls"] += 1
 
+
+
+class _LiveTrace(list):
+    """A trace list that also reports each event as it's added. A failing listener never breaks a turn."""
+
+    def __init__(self, listener: Callable[[dict], None] | None):
+        super().__init__()
+        self._listener = listener
+
+    def append(self, event: dict) -> None:
+        super().append(event)
+        if self._listener:
+            try:
+                self._listener(event)
+            except Exception:
+                pass
