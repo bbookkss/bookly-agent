@@ -131,15 +131,15 @@ def test_return_with_no_items_refused(ctx):
     assert error_code(r) == "NO_ITEMS"
 
 
-def test_confirm_refused_in_same_turn_as_proposal(ctx):
+def test_confirm_refused_in_same_turn_as_proposal(ctx, store):
     verify_maya(ctx)
     call(ctx, "check_return_eligibility", order_id="BK-1002", skus=[])
     p = call(ctx, "propose_action", action="return", order_id="BK-1002", skus=["HC-SAS-02"], reason="x")
     assert error_code(call(ctx, "confirm_action", proposal_id=p["proposal_id"])) == "AWAITING_CUSTOMER_CONFIRMATION"
-    assert ctx.store.order("BK-1002")["items"][0].get("return_id") is None
+    assert store.order("BK-1002")["items"][0].get("return_id") is None
 
 
-def test_full_return_flow(ctx):
+def test_full_return_flow(ctx, store):
     verify_maya(ctx)
     call(ctx, "check_return_eligibility", order_id="BK-1002", skus=[])
     p = call(
@@ -153,7 +153,7 @@ def test_full_return_flow(ctx):
     assert done["ok"] and done["refund"] == "$60.00"
     assert done["return_id"] == "RMA-1002-1"
 
-    items = {i["sku"]: i for i in ctx.store.order("BK-1002")["items"]}
+    items = {i["sku"]: i for i in store.order("BK-1002")["items"]}
     assert items["HC-SAS-02"]["return_id"] == items["HC-CDA-04"]["return_id"] == "RMA-1002-1"
     assert "return_id" not in items["PB-FGQ-03"]
 
@@ -196,14 +196,14 @@ def test_unknown_proposal(ctx):
 # --- cancellation ----------------------------------------------------------
 
 
-def test_full_cancel_flow(ctx):
+def test_full_cancel_flow(ctx, store):
     verify_maya(ctx)
     p = call(ctx, "propose_action", action="cancel", order_id="BK-1004", skus=[], reason="Ordered by mistake")
     assert p["ok"] and "$45.00" in p["summary"]
     next_turn(ctx)
     done = call(ctx, "confirm_action", proposal_id=p["proposal_id"])
     assert done["ok"] and done["refund"] == "$45.00"
-    assert ctx.store.order("BK-1004")["status"] == "cancelled"
+    assert store.order("BK-1004")["status"] == "cancelled"
 
 
 def test_cannot_cancel_shipped_order(ctx):
@@ -212,10 +212,10 @@ def test_cannot_cancel_shipped_order(ctx):
     assert error_code(r) == "NOT_CANCELLABLE"
 
 
-def test_confirm_rechecks_live_state(ctx):
+def test_confirm_rechecks_live_state(ctx, backend):
     verify_maya(ctx)
     p = call(ctx, "propose_action", action="cancel", order_id="BK-1004", skus=[], reason="x")
-    ctx.store.order("BK-1004")["status"] = "shipped"  # warehouse shipped it in the meantime
+    backend.set_order_status("BK-1004", "shipped")  # warehouse shipped it in the meantime
     next_turn(ctx)
     assert error_code(call(ctx, "confirm_action", proposal_id=p["proposal_id"])) == "NOT_CANCELLABLE"
 
@@ -243,7 +243,7 @@ def test_password_reset_does_not_need_verification(ctx):
 
 def test_escalation_creates_ticket(ctx):
     r = call(ctx, "escalate_to_human", reason="late shipment", summary="BK-2002 is 11 business days late")
-    assert r["ok"] and r["ticket_id"] == "ESC-1"
+    assert r["ok"] and r["ticket_id"] == "ESC-1043"
     assert ctx.state.escalations[0]["reason"] == "late shipment"
 
 
@@ -258,3 +258,116 @@ def test_unknown_tool_and_missing_args_do_not_raise(ctx):
 def test_extra_args_from_model_are_dropped(ctx):
     r = call(ctx, "send_password_reset", email=MAYA, admin=True)
     assert r["ok"]
+
+
+# --- the new systems: email history, guests, tickets, tracking --------------------
+
+
+def test_old_email_verifies_and_points_to_current_email(ctx):
+    r = call(ctx, "verify_customer", email="samr@example.net", order_id="BK-4001")
+    assert r["ok"] and r["first_name"] == "Sam"
+    assert "s***@example.com" in r["email_note"] and "sam.rivera@example.com" not in str(r)
+    # Verified as the account, so newer orders under the new email are visible too.
+    assert [o["order_id"] for o in call(ctx, "list_orders")["orders"]] == ["BK-4002", "BK-4001"]
+
+
+def test_verify_surfaces_open_tickets(ctx):
+    r = call(ctx, "verify_customer", email=JORDAN, order_id="BK-2001")
+    assert [t["ticket_id"] for t in r["open_tickets"]] == ["ESC-1042"]
+    assert "open_tickets" not in call_fresh_verify(ctx)  # Maya's only ticket is closed
+
+
+def call_fresh_verify(ctx):
+    from bookly.state import ConversationState
+    ctx.state = ConversationState()
+    ctx.state.begin_turn()
+    return call(ctx, "verify_customer", email=MAYA, order_id="BK-1002")
+
+
+def test_same_person_two_accounts_are_not_merged(ctx):
+    call(ctx, "verify_customer", email="priya.nair@example.com", order_id="BK-5001")
+    assert [o["order_id"] for o in call(ctx, "list_orders")["orders"]] == ["BK-5001"]
+    assert error_code(call(ctx, "get_order", order_id="BK-6001")) == "ORDER_NOT_FOUND"
+    # And the work email can't be used with the personal order.
+    assert error_code(call_fresh(ctx, "priya@example.org", "BK-5001")) == "VERIFICATION_FAILED"
+
+
+def call_fresh(ctx, email, order_id):
+    from bookly.state import ConversationState
+    ctx.state = ConversationState()
+    ctx.state.begin_turn()
+    return call(ctx, "verify_customer", email=email, order_id=order_id)
+
+
+def test_nothing_left_to_return_on_bk5001(ctx):
+    call(ctx, "verify_customer", email="priya.nair@example.com", order_id="BK-5001")
+    r = call(ctx, "check_return_eligibility", order_id="BK-5001", skus=[])
+    assert {i["sku"]: i["reason_code"] for i in r["items"]} == {
+        "HC-WLD-15": "ALREADY_RETURNED", "EB-SPR-16": "NON_RETURNABLE_FORMAT",
+    }
+
+
+def test_guest_can_check_status_but_not_act(ctx):
+    r = call(ctx, "verify_customer", email="Lee.Morgan@example.com", order_id="BK-7001")
+    assert r["ok"] and r["guest_checkout"] is True
+    assert [o["order_id"] for o in call(ctx, "list_orders")["orders"]] == ["BK-7001"]
+    assert call(ctx, "track_shipment", order_id="BK-7001")["delivered_at"] == "2026-11-24"
+    assert error_code(call(ctx, "get_order", order_id="BK-1002")) == "ORDER_NOT_FOUND"
+    call(ctx, "check_return_eligibility", order_id="BK-7001", skus=[])
+    r = call(ctx, "propose_action", action="return", order_id="BK-7001", skus=["PB-LMS-18"], reason="x")
+    assert error_code(r) == "GUEST_ORDER"
+
+
+def test_guest_order_needs_the_checkout_email(ctx):
+    assert error_code(call(ctx, "verify_customer", email=MAYA, order_id="BK-7001")) == "VERIFICATION_FAILED"
+
+
+def test_track_late_shipment_shows_where_it_stopped(ctx):
+    call(ctx, "verify_customer", email=JORDAN, order_id="BK-2002")
+    r = call(ctx, "track_shipment", order_id="2002")
+    assert r["latest_event"]["location"] == "Memphis, TN"
+    assert r["computed"]["business_days_late"] == 11 and r["computed"]["significantly_late"] is True
+
+
+def test_track_unshipped_order(ctx):
+    verify_maya(ctx)
+    r = call(ctx, "track_shipment", order_id="BK-1004")
+    assert r["ok"] and r["shipped"] is False
+
+
+def test_track_requires_verification_and_ownership(ctx):
+    assert error_code(call(ctx, "track_shipment", order_id="BK-2002")) == "NOT_VERIFIED"
+    verify_maya(ctx)
+    assert error_code(call(ctx, "track_shipment", order_id="BK-2002")) == "ORDER_NOT_FOUND"
+
+
+def test_reset_via_old_email_goes_to_current_email(ctx):
+    r = call(ctx, "send_password_reset", email="samr@example.net")
+    assert r == PASSWORD_RESET_RESPONSE
+    assert ctx.state.outbox[0]["to"] == "sam.rivera@example.com"
+
+
+def test_escalation_adds_to_open_ticket_on_same_order(ctx, api):
+    call(ctx, "verify_customer", email=JORDAN, order_id="BK-2002")
+    r = call(ctx, "escalate_to_human", reason="late shipment", summary="11 business days late, stuck in Memphis")
+    assert r["ticket_id"] == "ESC-1042" and "existing open ticket" in r["note"]
+    assert "stuck in Memphis" in api.list_tickets("CUS-002")[0]["summary"]
+
+
+def test_return_is_written_to_the_returns_system(ctx, api):
+    verify_maya(ctx)
+    call(ctx, "check_return_eligibility", order_id="BK-1002", skus=[])
+    p = call(ctx, "propose_action", action="return", order_id="BK-1002", skus=["PB-FGQ-03"], reason="x")
+    next_turn(ctx)
+    call(ctx, "confirm_action", proposal_id=p["proposal_id"])
+    assert api.list_returns("BK-1002")[0]["items"] == [{"sku": "PB-FGQ-03", "qty": 1}]
+
+
+def test_backend_outage_becomes_a_tool_error(ctx, monkeypatch):
+    import httpx
+    def down(*a, **k):
+        raise httpx.ConnectError("refused")
+    monkeypatch.setattr(ctx.api.http, "request", down)
+    r = call(ctx, "send_password_reset", email=MAYA)
+    assert error_code(r) == "BACKEND_ERROR"
+    assert ctx.api.calls[-1]["status"] is None

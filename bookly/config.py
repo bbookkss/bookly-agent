@@ -28,3 +28,29 @@ def today() -> date:
 def effort() -> str:
     """How hard the model thinks before answering: low | medium | high | xhigh | max."""
     return os.environ.get("BOOKLY_EFFORT", DEFAULT_EFFORT)
+
+
+def database_url() -> str | None:
+    """Supabase Postgres connection string. Unset means the local JSON backend."""
+    return os.environ.get("BOOKLY_DATABASE_URL") or None
+
+
+def api_url() -> str | None:
+    """Base URL of a running Bookly API. Unset means the agent runs the API in-process."""
+    return os.environ.get("BOOKLY_API_URL") or None
+
+
+def api_key() -> str | None:
+    """Shared secret the agent sends to the Bookly API in X-Bookly-Key."""
+    return os.environ.get("BOOKLY_API_KEY") or None
+
+
+def load_dotenv(path: Path = PACKAGE_DIR.parent / ".env") -> None:
+    """Minimal .env reader so there's no extra dependency. Real environment variables win."""
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, _, value = line.partition("=")
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))

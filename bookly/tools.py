@@ -11,6 +11,10 @@ but if the model ignores the prompt, these checks still hold:
      seen the summary and replied before anything executes.
   5. send_password_reset returns the same response whether or not the account exists.
 
+Tools never touch the database. They call the Bookly API (bookly/client.py), and they are
+deliberately narrower than it: no tool takes a customer_id. The customer comes from verification,
+which only code can set.
+
 Results are plain dicts. Failures come back as {"ok": False, "error": {"code", "message"}} so the
 model can recover (ask for the right info, escalate) instead of the loop crashing.
 """
@@ -23,13 +27,14 @@ from datetime import date
 from typing import Callable
 
 from bookly import policy
+from bookly.client import BooklyClient
+from bookly.errors import ApiError
 from bookly.state import MAX_VERIFY_ATTEMPTS, ConversationState, Proposal
-from bookly.store import Store
 
 
 @dataclass
 class ToolContext:
-    store: Store
+    api: BooklyClient
     state: ConversationState
     today: date
 
@@ -51,7 +56,8 @@ TOOL_SCHEMAS: list[dict] = [
         "description": (
             "Verify the customer's identity using the email on the account and one of their order IDs. "
             "Required before any tool that reads or changes order data. Ask the customer for both values; "
-            "never guess or reuse values the customer did not give you."
+            "never guess or reuse values the customer did not give you. The result may include open support "
+            "tickets the customer already has, and a note if they used a previous email."
         ),
         "input_schema": {
             "type": "object",
@@ -81,6 +87,19 @@ TOOL_SCHEMAS: list[dict] = [
         "name": "list_orders",
         "description": "List the verified customer's orders, newest first, with status, items, and totals.",
         "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "track_shipment",
+        "description": (
+            "Live carrier tracking for one of the verified customer's orders: carrier, tracking number, "
+            "estimated and actual delivery, business days late, and the tracking history newest first."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {"order_id": _ORDER_ID},
+            "required": ["order_id"],
+            "additionalProperties": False,
+        },
     },
     {
         "name": "check_return_eligibility",
@@ -163,7 +182,7 @@ TOOL_SCHEMAS: list[dict] = [
 
 # Tools that touch customer data and therefore require verification.
 REQUIRES_VERIFICATION = frozenset(
-    {"get_order", "list_orders", "check_return_eligibility", "propose_action", "confirm_action"}
+    {"get_order", "list_orders", "track_shipment", "check_return_eligibility", "propose_action", "confirm_action"}
 )
 
 
@@ -187,11 +206,53 @@ def normalize_order_id(value: str) -> str:
     return f"BK-{m.group(1)}" if m else v
 
 
-def _owned_order(ctx: ToolContext, order_id: str) -> dict | None:
-    order = ctx.store.order(normalize_order_id(order_id))
-    if order is None or order["email"] != ctx.state.verified_email:
+def _load_order(ctx: ToolContext, order_id: str) -> dict | None:
+    """One order as the tools see it, assembled from three systems: orders, shipping, returns."""
+    order = ctx.api.get_order(order_id)
+    if order is None:
         return None
-    return order
+    shipment = ctx.api.get_shipment(order_id) or {}
+    returned = {i["sku"]: r["return_id"] for r in ctx.api.list_returns(order_id) for i in r["items"]}
+    items = []
+    for item in order["items"]:
+        row = dict(item)
+        if item["sku"] in returned:
+            row["return_id"] = returned[item["sku"]]
+        items.append(row)
+    return {
+        "order_id": order["order_id"],
+        "customer_id": order["customer_id"],
+        "email_at_purchase": order["email_at_purchase"],
+        "status": order["status"],
+        "placed_at": order["placed_at"],
+        "shipped_at": shipment.get("shipped_at"),
+        "estimated_delivery": shipment.get("estimated_delivery"),
+        "delivered_at": shipment.get("delivered_at"),
+        "carrier": shipment.get("carrier"),
+        "tracking_number": shipment.get("tracking_number"),
+        "items": items,
+        "shipping_cents": order["shipping_cents"],
+    }
+
+
+def _owns(state: ConversationState, order: dict) -> bool:
+    if state.verified_customer_id:
+        return order["customer_id"] == state.verified_customer_id
+    return state.verified_guest_order == order["order_id"]
+
+
+def _owned_order(ctx: ToolContext, order_id: str) -> dict | None:
+    order_id = normalize_order_id(order_id)
+    # Check ownership on the cheap order record before fetching shipping and returns.
+    head = ctx.api.get_order(order_id)
+    if head is None or not _owns(ctx.state, head):
+        return None
+    return _load_order(ctx, order_id)
+
+
+def _mask_email(email: str) -> str:
+    name, _, domain = email.partition("@")
+    return f"{name[0]}***@{domain}" if name else email
 
 
 _ORDER_NOT_FOUND = _err(
@@ -266,8 +327,12 @@ def verify_customer(ctx: ToolContext, email: str, order_id: str) -> dict:
             "Too many failed verification attempts. Do not try again; offer to escalate to a human agent.",
         )
 
-    order = ctx.store.order(order_id)
-    if order is None or order["email"] != email:
+    order = ctx.api.get_order(order_id)
+    customer = ctx.api.lookup_customer(email)
+    is_owner = bool(order and customer and order["customer_id"] == customer["customer_id"])
+    # Guest checkout: no account, so the order's own checkout email is the proof.
+    is_guest = bool(order and not customer and order["customer_id"] is None and order["email_at_purchase"] == email)
+    if not (is_owner or is_guest):
         state.failed_verifications += 1
         remaining = MAX_VERIFY_ATTEMPTS - state.failed_verifications
         # Same message whether the order is missing or the email is wrong: no hint about which.
@@ -279,13 +344,36 @@ def verify_customer(ctx: ToolContext, email: str, order_id: str) -> dict:
 
     state.verified_email = email
     state.selected_order_id = order_id
-    customer = ctx.store.customer(email) or {}
-    return {
+    if is_guest:
+        state.verified_guest_order = order_id
+        return {
+            "ok": True,
+            "verified": True,
+            "guest_checkout": True,
+            "order_id": order_id,
+            "note": (
+                "Guest checkout order with no Bookly account. You can share status and tracking for this "
+                "order only. Returns, cancellations and account changes for guest orders go to the support "
+                "team: offer to escalate."
+            ),
+        }
+
+    state.verified_customer_id = customer["customer_id"]
+    result = {
         "ok": True,
         "verified": True,
-        "first_name": (customer.get("name") or "").split(" ")[0] or None,
+        "first_name": customer["name"].split(" ")[0],
         "order_id": order_id,
     }
+    if customer["matched_on"] == "previous_email":
+        result["email_note"] = (
+            "The customer used a previous email. The account's current email is "
+            f"{_mask_email(customer['email'])}; mention that confirmations and labels go there."
+        )
+    open_tickets = [t for t in ctx.api.list_tickets(customer["customer_id"]) if t["status"] == "open"]
+    if open_tickets:
+        result["open_tickets"] = open_tickets
+    return result
 
 
 def get_order(ctx: ToolContext, order_id: str) -> dict:
@@ -297,6 +385,12 @@ def get_order(ctx: ToolContext, order_id: str) -> dict:
 
 
 def list_orders(ctx: ToolContext) -> dict:
+    state = ctx.state
+    if state.verified_customer_id:
+        orders = ctx.api.list_orders(state.verified_customer_id)
+    else:  # guest: only the one order they proved
+        order = ctx.api.get_order(state.verified_guest_order)
+        orders = [order] if order else []
     rows = [
         {
             "order_id": o["order_id"],
@@ -305,9 +399,42 @@ def list_orders(ctx: ToolContext) -> dict:
             "items": [f'{i["title"]} ({i["format"]})' for i in o["items"]],
             "total": policy.money(policy.order_total_cents(o)),
         }
-        for o in ctx.store.orders_for(ctx.state.verified_email)
+        for o in orders
     ]
     return {"ok": True, "orders": rows}
+
+
+def track_shipment(ctx: ToolContext, order_id: str) -> dict:
+    order = _owned_order(ctx, order_id)
+    if order is None:
+        return _ORDER_NOT_FOUND
+    ctx.state.selected_order_id = order["order_id"]
+    shipment = ctx.api.get_shipment(order["order_id"])
+    if shipment is None:
+        return {
+            "ok": True,
+            "order_id": order["order_id"],
+            "shipped": False,
+            "status": order["status"],
+            "message": "This order has not shipped yet, so there is no tracking.",
+        }
+    return {
+        "ok": True,
+        "order_id": order["order_id"],
+        "shipped": True,
+        "carrier": shipment["carrier"],
+        "tracking_number": shipment["tracking_number"],
+        "status": shipment["status"],
+        "estimated_delivery": shipment["estimated_delivery"],
+        "delivered_at": shipment["delivered_at"],
+        "latest_event": shipment["events"][0] if shipment["events"] else None,
+        "events": shipment["events"][:10],
+        "computed": {
+            "today": ctx.today.isoformat(),
+            "business_days_late": policy.business_days_late(order, ctx.today),
+            "significantly_late": policy.is_significantly_late(order, ctx.today),
+        },
+    }
 
 
 def check_return_eligibility(ctx: ToolContext, order_id: str, skus: list[str]) -> dict:
@@ -341,6 +468,11 @@ def propose_action(ctx: ToolContext, action: str, order_id: str, skus: list[str]
         return _ORDER_NOT_FOUND
     oid = order["order_id"]
     state = ctx.state
+    if order["customer_id"] is None:
+        return _err(
+            "GUEST_ORDER",
+            "Returns and cancellations for guest checkout orders are handled by the support team. Offer to escalate.",
+        )
 
     if action == "cancel":
         check = policy.check_cancellation(order)
@@ -428,28 +560,26 @@ def confirm_action(ctx: ToolContext, proposal_id: str) -> dict:
         check = policy.check_cancellation(order)
         if not check.cancellable:
             return _err("NOT_CANCELLABLE", check.reason)
-        order["status"] = "cancelled"
+        result = ctx.api.cancel_order(p.order_id, p.reason)
         record = {
             "action": "cancel",
             "order_id": p.order_id,
-            "refund": policy.money(p.refund_cents),
+            "refund_id": result["refund"]["refund_id"],
+            "refund": policy.money(result["refund"]["amount_cents"]),
             "refund_timeline": policy.SETTINGS.cancel_refund_timeline,
         }
     else:
         stale = [r for r in policy.check_return_eligibility(order, p.skus, ctx.today) if not r.eligible]
         if stale:
             return _err("ITEMS_NOT_ELIGIBLE", "; ".join(f"{r.sku}: {r.reason}" for r in stale))
-        return_id = state.next_id(f"RMA-{p.order_id.removeprefix('BK-')}")
-        for item in order["items"]:
-            if item["sku"] in p.skus:
-                item["return_id"] = return_id
+        result = ctx.api.create_return(p.order_id, p.skus, p.reason)
         state.eligibility.pop(p.order_id, None)  # stale now
         record = {
             "action": "return",
             "order_id": p.order_id,
-            "return_id": return_id,
+            "return_id": result["return_id"],
             "skus": p.skus,
-            "refund": policy.money(p.refund_cents),
+            "refund": policy.money(result["refund_cents"]),
             "refund_timeline": policy.SETTINGS.return_refund_timeline,
             "label": "Prepaid return label emailed to the address on the account.",
         }
@@ -469,22 +599,34 @@ PASSWORD_RESET_RESPONSE = {
 
 
 def send_password_reset(ctx: ToolContext, email: str) -> dict:
-    email = normalize_email(email)
-    if ctx.store.customer(email):
-        ctx.state.outbox.append({"to": email, "type": "password_reset", "turn": ctx.state.turn})
+    customer = ctx.api.lookup_customer(normalize_email(email))
+    if customer:
+        ctx.api.create_password_reset(customer["customer_id"])
+        # The link goes to the account's current email, even if the customer typed an old one.
+        ctx.state.outbox.append({"to": customer["email"], "type": "password_reset", "turn": ctx.state.turn})
     return dict(PASSWORD_RESET_RESPONSE)
 
 
 def escalate_to_human(ctx: ToolContext, reason: str, summary: str) -> dict:
-    ticket_id = ctx.state.next_id("ESC")
-    ctx.state.escalations.append(
-        {"ticket_id": ticket_id, "reason": reason, "summary": summary, "turn": ctx.state.turn}
+    state = ctx.state
+    ticket = ctx.api.create_ticket(
+        customer_id=state.verified_customer_id,
+        order_id=state.selected_order_id if state.is_verified else None,
+        priority="high" if state.verification_locked else "normal",
+        subject=reason,
+        summary=summary,
     )
-    return {
+    state.escalations.append(
+        {"ticket_id": ticket["ticket_id"], "reason": reason, "summary": summary, "turn": state.turn}
+    )
+    result = {
         "ok": True,
-        "ticket_id": ticket_id,
+        "ticket_id": ticket["ticket_id"],
         "message": "Handed off to the Bookly support team. A person will reply by email within 1 business day.",
     }
+    if ticket["existing"]:
+        result["note"] = "Added to the customer's existing open ticket instead of opening a second one."
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -495,6 +637,7 @@ HANDLERS: dict[str, Callable[..., dict]] = {
     "verify_customer": verify_customer,
     "get_order": get_order,
     "list_orders": list_orders,
+    "track_shipment": track_shipment,
     "check_return_eligibility": check_return_eligibility,
     "propose_action": propose_action,
     "confirm_action": confirm_action,
@@ -523,4 +666,8 @@ def run_tool(ctx: ToolContext, name: str, args: dict) -> dict:
             "then call verify_customer.",
         )
     allowed = set(_REQUIRED_ARGS[name]) | set(next(s for s in TOOL_SCHEMAS if s["name"] == name)["input_schema"]["properties"])
-    return handler(ctx, **{k: v for k, v in args.items() if k in allowed})
+    try:
+        return handler(ctx, **{k: v for k, v in args.items() if k in allowed})
+    except ApiError as e:
+        # The backend refused or is down. Report it so the model can apologize or escalate.
+        return _err(e.code if e.status in (404, 409, 422) else "BACKEND_ERROR", e.message)

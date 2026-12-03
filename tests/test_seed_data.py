@@ -6,7 +6,6 @@ import pytest
 
 from bookly import seed
 from bookly.policy import SETTINGS, line_total_cents
-from bookly.store import Store
 
 DATA = seed.load()
 ORDERS = {o["order_id"]: o for o in DATA["orders"]["orders"]}
@@ -116,39 +115,28 @@ def test_returned_items_were_returnable_and_refunded_at_item_price():
         )
 
 
-# --- the joined view the tools see ------------------------------------------
+# --- the same data through the API, the way the tools see it ----------------
 
 
-@pytest.fixture
-def store():
-    return Store.load()
+def test_customer_lookup_ignores_case_and_spaces(api):
+    assert api.lookup_customer("  Maya.Chen@Example.COM ")["customer_id"] == "CUS-001"
+    assert api.lookup_customer("maya.chen@exmaple.com") is None
 
 
-def test_customer_lookup_ignores_case_and_spaces(store):
-    assert store.customer("  Maya.Chen@Example.COM ")["customer_id"] == "CUS-001"
-    assert store.customer("maya.chen@exmaple.com") is None
+def test_old_email_finds_the_account_and_says_so(api):
+    c = api.lookup_customer("SAMR@example.net")
+    assert c["customer_id"] == "CUS-004" and c["matched_on"] == "previous_email"
+    assert c["email"] == "sam.rivera@example.com"
 
 
-def test_old_email_finds_the_account_but_only_through_history(store):
-    assert store.customer("samr@example.net") is None
-    assert store.customer_by_any_email("SAMR@example.net")["customer_id"] == "CUS-004"
+def test_guest_order_has_no_account(api):
+    assert api.get_order("BK-7001")["customer_id"] is None
+    assert api.lookup_customer("lee.morgan@example.com") is None
 
 
-def test_order_view_shows_current_email_and_purchase_email(store):
-    old = store.order("BK-4001")
-    assert old["email"] == "sam.rivera@example.com" and old["email_at_purchase"] == "samr@example.net"
-
-
-def test_guest_order_has_no_account(store):
-    guest = store.order("BK-7001")
-    assert guest["customer_id"] is None and guest["email"] == "lee.morgan@example.com"
-    assert store.customer("lee.morgan@example.com") is None
-
-
-def test_two_accounts_for_one_person_stay_separate(store):
-    personal = [o["order_id"] for o in store.orders_for("priya.nair@example.com")]
-    work = [o["order_id"] for o in store.orders_for("priya@example.org")]
-    assert personal == ["BK-5001"] and work == ["BK-6001"]
+def test_two_accounts_for_one_person_stay_separate(api):
+    assert [o["order_id"] for o in api.list_orders("CUS-005")] == ["BK-5001"]
+    assert [o["order_id"] for o in api.list_orders("CUS-006")] == ["BK-6001"]
 
 
 def test_already_returned_item_carries_its_return_id(store):

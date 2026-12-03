@@ -8,7 +8,7 @@ from bookly import agent as agent_mod
 from bookly import limits
 from bookly.agent import Agent
 from tests import fake_llm as F
-from tests.conftest import MAYA, TODAY
+from tests.conftest import MAYA, TODAY, Orders
 
 
 def make_agent(script, **kw) -> tuple[Agent, F.FakeLLM]:
@@ -130,11 +130,11 @@ def test_cannot_confirm_in_the_same_turn_even_if_the_model_tries():
     r1 = a.respond("Return Salt and Signal from BK-1002, maya.chen@example.com")
     early = events(r1, "tool_call")[-1]
     assert early["name"] == "confirm_action" and early["result"]["error"]["code"] == "AWAITING_CUSTOMER_CONFIRMATION"
-    assert a.store.order("BK-1002")["items"][0].get("return_id") is None
+    assert Orders(a.api).order("BK-1002")["items"][0].get("return_id") is None
 
     r2 = a.respond("Yes please")
     assert events(r2, "tool_call")[-1]["ok"] is True
-    assert a.store.order("BK-1002")["items"][0]["return_id"] == "RMA-1002-1"
+    assert Orders(a.api).order("BK-1002")["items"][0]["return_id"] == "RMA-1002-1"
     assert r2.reply == "Done. Your return number is RMA-1002-1."
 
 
@@ -239,3 +239,18 @@ def test_trace_records_the_turn():
     r = a.respond("reset my password, maya.chen@example.com")
     assert [e["type"] for e in r.trace] == ["turn", "model_call", "tool_call", "model_call", "grounding", "reply"]
     assert r.usage["cache_read"] == 1800
+
+
+def test_trace_shows_the_http_calls_each_tool_made():
+    a, _ = make_agent([
+        F.tools(("verify_customer", {"email": MAYA, "order_id": "BK-1002"})),
+        F.text("Verified."),
+    ])
+    r = a.respond("maya.chen@example.com BK-1002")
+    [call] = events(r, "tool_call")
+    paths = [(c["method"], c["path"], c["status"]) for c in call["api_calls"]]
+    assert paths == [
+        ("GET", "/orders/BK-1002", 200),
+        ("GET", "/accounts/customers/lookup", 200),
+        ("GET", "/support/tickets", 200),
+    ]

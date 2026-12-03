@@ -27,7 +27,9 @@ class Proposal:
 @dataclass
 class ConversationState:
     turn: int = 0
-    verified_email: str | None = None
+    verified_email: str | None = None  # the email the customer verified with (may be a past one)
+    verified_customer_id: str | None = None  # set by verify_customer; None for a guest
+    verified_guest_order: str | None = None  # guest checkout: the one order they proved
     failed_verifications: int = 0
     selected_order_id: str | None = None
     # order_id -> sku -> eligibility result dict (as returned to the model)

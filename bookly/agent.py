@@ -27,7 +27,7 @@ from bookly import config, grounding, limits
 from bookly.knowledge import load_knowledge
 from bookly.prompt import build_system_prompt
 from bookly.state import ConversationState
-from bookly.store import Store
+from bookly.client import BooklyClient
 from bookly.tools import TOOL_SCHEMAS, ToolContext, run_tool
 
 # Models that accept the server-side refusal fallback. Others get the plain request.
@@ -70,7 +70,7 @@ class TurnResult:
 @dataclass
 class Agent:
     llm: LLM = field(default_factory=AnthropicLLM)
-    store: Store = field(default_factory=Store.load)
+    api: BooklyClient = field(default_factory=BooklyClient.from_env)
     state: ConversationState = field(default_factory=ConversationState)
     today: date = field(default_factory=config.today)
     model: str = field(default_factory=config.model_name)
@@ -83,7 +83,7 @@ class Agent:
         self.system_prompt = build_system_prompt(self.today)
         self._sources.extend(d.text for d in load_knowledge())
         self._tools = [{**schema, "strict": True} for schema in TOOL_SCHEMAS]
-        self._ctx = ToolContext(store=self.store, state=self.state, today=self.today)
+        self._ctx = ToolContext(api=self.api, state=self.state, today=self.today)
 
     # -- request -------------------------------------------------------------------
 
@@ -198,6 +198,7 @@ class Agent:
 
     def _run_tool(self, tool_use: Any, trace: list[dict]) -> dict:
         args = tool_use.input if isinstance(tool_use.input, dict) else {}
+        first_call = len(self.api.calls)
         try:
             result = run_tool(self._ctx, tool_use.name, args)
         except Exception as e:  # a bug in a handler must not take the conversation down
@@ -206,7 +207,11 @@ class Agent:
         payload = json.dumps(result, sort_keys=True)[: limits.MAX_TOOL_RESULT_CHARS]
         self._sources.append(payload)
         ok = bool(result.get("ok"))
-        trace.append({"type": "tool_call", "name": tool_use.name, "input": args, "ok": ok, "result": result})
+        trace.append({
+            "type": "tool_call", "name": tool_use.name, "input": args, "ok": ok, "result": result,
+            # The HTTP requests this tool made to the Bookly API, for the under-the-hood view.
+            "api_calls": self.api.calls[first_call:],
+        })
         block = {"type": "tool_result", "tool_use_id": tool_use.id, "content": payload}
         if not ok:
             block["is_error"] = True
