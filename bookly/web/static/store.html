@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bookly · Independent books, delivered</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Work+Sans:wght@400;500;600&display=swap">
+<style>
+:root {
+  --paper: #FBF8F2; --card: #FFFFFF; --ink: #1F2A24; --muted: #66706A; --line: #E6DFD2;
+  --green: #234B3A; --green-fg: #FFFFFF; --green-soft: #E5EEE8; --gold: #B7791F; --gold-soft: #FBF0DC;
+  --bad: #A8322B;
+  --serif: "Newsreader", Georgia, serif; --sans: "Work Sans", system-ui, -apple-system, sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font: 15px/1.55 var(--sans); }
+a { color: inherit; }
+button { font: inherit; cursor: pointer; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+
+/* store header */
+.promo-bar { background: var(--green); color: var(--green-fg); text-align: center; font-size: 13.5px; padding: 8px 16px; }
+.promo-bar b { letter-spacing: .04em; }
+header.site { border-bottom: 1px solid var(--line); background: var(--paper); }
+header.site .wrap { display: flex; align-items: center; gap: 24px; height: 68px; }
+.brand { font: 600 26px/1 var(--serif); text-decoration: none; letter-spacing: -.01em; }
+nav { display: flex; gap: 20px; font-size: 14.5px; color: var(--muted); }
+nav a { text-decoration: none; } nav a:hover { color: var(--ink); }
+.search { margin-left: auto; display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; color: var(--muted); font-size: 14px; background: var(--card); min-width: 220px; }
+.icons { display: flex; gap: 16px; font-size: 14px; color: var(--muted); }
+
+/* hero */
+.hero { display: grid; grid-template-columns: 1.1fr 1fr; gap: 40px; align-items: center; padding: 56px 0 40px; }
+.hero h1 { font: 600 clamp(34px, 5vw, 52px)/1.05 var(--serif); margin: 0 0 14px; letter-spacing: -.015em; }
+.hero p { color: var(--muted); font-size: 17px; margin: 0 0 22px; max-width: 46ch; }
+.cta { display: inline-flex; gap: 10px; flex-wrap: wrap; }
+.btn { border: 1px solid var(--green); background: var(--green); color: var(--green-fg); border-radius: 999px; padding: 11px 20px; font-weight: 500; }
+.btn.ghost { background: transparent; color: var(--green); }
+.stack { position: relative; height: 300px; }
+.stack .cover { position: absolute; width: 170px; height: 250px; box-shadow: 0 20px 40px -18px rgba(30,40,30,.45); }
+.stack .cover:nth-child(1) { left: 6%; top: 30px; transform: rotate(-7deg); }
+.stack .cover:nth-child(2) { left: 32%; top: 0; z-index: 2; }
+.stack .cover:nth-child(3) { left: 58%; top: 34px; transform: rotate(6deg); }
+
+/* books */
+.cover { border-radius: 4px 8px 8px 4px; padding: 18px 14px; display: flex; flex-direction: column; justify-content: space-between; color: #fff; position: relative; overflow: hidden; }
+.cover::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px; background: rgba(0,0,0,.18); }
+.cover .t { font: 600 19px/1.15 var(--serif); }
+.cover .a { font-size: 12px; opacity: .85; letter-spacing: .04em; text-transform: uppercase; }
+section h2 { font: 600 26px/1.2 var(--serif); margin: 0 0 18px; display: flex; justify-content: space-between; align-items: baseline; }
+section h2 a { font: 500 14px var(--sans); color: var(--green); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 26px 20px; padding-bottom: 48px; }
+.book .cover { height: 230px; margin-bottom: 10px; transition: transform .15s; }
+.book:hover .cover { transform: translateY(-3px); }
+.book .title { font: 600 15.5px/1.3 var(--serif); }
+.book .meta { font-size: 13px; color: var(--muted); }
+.book .row { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+.book .price { font-weight: 600; }
+.book .add { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 5px 12px; font-size: 13px; }
+.book .add:hover { border-color: var(--green); color: var(--green); }
+.tag { display: inline-block; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--gold); background: var(--gold-soft); padding: 3px 7px; border-radius: 4px; margin-bottom: 6px; }
+.perks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; padding: 28px 0 56px; border-top: 1px solid var(--line); }
+.perk b { display: block; font: 600 17px var(--serif); margin-bottom: 4px; }
+.perk span { color: var(--muted); font-size: 14px; }
+footer { border-top: 1px solid var(--line); padding: 26px 0 90px; color: var(--muted); font-size: 13px; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
+.toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 30; }
+.toast.on { opacity: 1; }
+
+/* ---- support widget ---- */
+.launcher { position: fixed; right: 24px; bottom: 24px; z-index: 40; display: flex; align-items: center; gap: 10px; border: 0; border-radius: 999px; background: var(--green); color: var(--green-fg); padding: 14px 20px 14px 16px; box-shadow: 0 12px 30px -10px rgba(20,50,35,.55); font-weight: 600; }
+.launcher svg { width: 22px; height: 22px; }
+.launcher:hover { filter: brightness(1.08); }
+body.chat-open .launcher { display: none; }
+.panel { position: fixed; right: 24px; bottom: 24px; z-index: 50; width: 390px; height: min(640px, calc(100vh - 48px)); background: var(--card); border-radius: 18px; box-shadow: 0 30px 70px -20px rgba(20,30,25,.45), 0 0 0 1px rgba(0,0,0,.05); display: none; flex-direction: column; overflow: hidden; transform-origin: bottom right; }
+body.chat-open .panel { display: flex; animation: pop .18s ease-out; }
+@keyframes pop { from { opacity: 0; transform: scale(.96) translateY(8px); } to { opacity: 1; transform: none; } }
+.phead { background: var(--green); color: var(--green-fg); padding: 14px 14px 14px 16px; display: flex; align-items: center; gap: 10px; }
+.avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--green-fg); color: var(--green); display: grid; place-items: center; font: 600 17px var(--serif); flex: none; }
+.phead .who { flex: 1; min-width: 0; }
+.phead b { display: block; font-size: 15px; }
+.phead span { font-size: 12px; opacity: .85; display: flex; align-items: center; gap: 6px; }
+.phead span::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #7EE2A8; }
+.iconbtn { background: transparent; border: 0; color: inherit; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; opacity: .9; }
+.iconbtn:hover { background: rgba(255,255,255,.14); }
+.iconbtn svg { width: 18px; height: 18px; }
+.menu { position: absolute; right: 12px; top: 58px; background: var(--card); color: var(--ink); border-radius: 10px; box-shadow: 0 14px 34px -10px rgba(0,0,0,.3), 0 0 0 1px var(--line); padding: 6px; display: none; z-index: 2; min-width: 210px; }
+.menu.on { display: block; }
+.menu button, .menu a { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 9px 10px; border-radius: 6px; font-size: 14px; text-decoration: none; }
+.menu button:hover, .menu a:hover { background: var(--green-soft); }
+.menu small { display: block; color: var(--muted); font-size: 12px; }
+.msgs { flex: 1; overflow-y: auto; padding: 16px 14px; display: flex; flex-direction: column; gap: 10px; background: #FCFBF8; }
+.m { max-width: 85%; padding: 9px 12px; border-radius: 14px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.m.c { align-self: flex-end; background: var(--green); color: var(--green-fg); border-bottom-right-radius: 4px; white-space: pre-wrap; }
+.m.a { align-self: flex-start; background: var(--card); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+.m.a p { margin: 0 0 7px; } .m.a p:last-child { margin: 0; }
+.m.a ul { margin: 4px 0 7px; padding-left: 18px; }
+.typing { align-self: flex-start; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: flex; gap: 4px; }
+.typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: blink 1.2s infinite; }
+.typing i:nth-child(2) { animation-delay: .2s; } .typing i:nth-child(3) { animation-delay: .4s; }
+@keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+.card { align-self: stretch; border: 1px solid var(--green); border-radius: 12px; padding: 12px; background: var(--card); display: flex; flex-direction: column; gap: 5px; }
+.card .k { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--green); }
+.card .amt { font: 600 21px var(--serif); }
+.card p { margin: 0; font-size: 13.5px; color: var(--muted); }
+.card.done { background: var(--green-soft); }
+.chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.chips button { border: 1px solid var(--green); color: var(--green); background: var(--card); border-radius: 999px; padding: 7px 12px; font-size: 13.5px; }
+.chips button:hover { background: var(--green-soft); }
+.compose { border-top: 1px solid var(--line); padding: 10px; display: flex; gap: 8px; align-items: flex-end; background: var(--card); }
+.compose textarea { flex: 1; resize: none; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font: 14px/1.4 var(--sans); height: 42px; max-height: 120px; color: var(--ink); background: var(--card); }
+.compose textarea:focus { outline: 2px solid var(--green); outline-offset: -1px; }
+.send { width: 42px; height: 42px; border-radius: 12px; border: 0; background: var(--green); color: var(--green-fg); display: grid; place-items: center; flex: none; }
+.send:disabled { opacity: .45; cursor: default; }
+.send svg { width: 18px; height: 18px; }
+.fine { text-align: center; font-size: 11.5px; color: var(--muted); padding: 0 10px 8px; background: var(--card); }
+.fine a { color: var(--green); }
+.notice { align-self: stretch; font-size: 13px; color: var(--bad); background: #FBEDEB; border-radius: 10px; padding: 10px 12px; }
+.gate { display: flex; flex-direction: column; gap: 8px; padding: 20px; }
+.gate input { font: inherit; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; }
+
+@media (max-width: 820px) {
+  nav, .search, .icons { display: none; }
+  .hero { grid-template-columns: 1fr; padding-top: 32px; }
+  .stack { height: 260px; }
+  .perks { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .panel { right: 0; bottom: 0; width: 100vw; height: 100dvh; border-radius: 0; }
+  .launcher { right: 16px; bottom: 16px; }
+}
+</style>
+</head>
+<body>
+<div class="promo-bar" id="promo-bar">Winter sale: <b>WINTER15</b> takes 15% off books</div>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="/">Bookly</a>
+    <nav><a href="#new">New</a><a href="#new">Fiction</a><a href="#new">Nonfiction</a><a href="#new">Gifts</a></nav>
+    <div class="search">⌕ Search titles, authors</div>
+    <div class="icons"><span>Sign in</span><span>Cart (0)</span></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <span class="tag">Independent bookstore · since 2019</span>
+      <h1>Stories worth staying in for.</h1>
+      <p>Hand-picked hardcovers and paperbacks, shipped in two business days. Free shipping on orders of $35 or more.</p>
+      <div class="cta"><button class="btn" data-toast>Shop the winter list</button><button class="btn ghost" id="hero-help">Track an order</button></div>
+    </div>
+    <div class="stack" aria-hidden="true">
+      <div class="cover" style="background:#2F5D50"><span class="a">E. Marlow</span><span class="t">Salt and Signal</span></div>
+      <div class="cover" style="background:#8A4B2D"><span class="a">R. Okafor</span><span class="t">The Cartographer's Daughter</span></div>
+      <div class="cover" style="background:#3B4A7A"><span class="a">J. Lind</span><span class="t">Winter Tides</span></div>
+    </div>
+  </section>
+
+  <section id="new">
+    <h2>New and notable <a href="#new">See all</a></h2>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <section class="perks">
+    <div class="perk"><b>Free shipping over $35</b><span>Standard shipping is $4.99 and takes about 2 business days to leave our warehouse.</span></div>
+    <div class="perk"><b>30-day returns</b><span>Changed your mind? Send physical books back within 30 days of delivery.</span></div>
+    <div class="perk"><b>Help, any time</b><span>Questions about an order? Our assistant can look it up in seconds.</span></div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 Bookly, a fictional bookstore built for a demo.</span>
+    <span><a href="/console">Agent console (under the hood)</a> · <a href="/api/docs">Bookly API docs</a></span>
+  </div>
+</footer>
+<div class="toast" id="toast">This is a demo store, so checkout is turned off.</div>
+
+<!-- support widget -->
+<button class="launcher" id="launcher" aria-label="Open Bookly Help chat">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>
+  Need help?
+</button>
+<div class="panel" id="panel" role="dialog" aria-label="Bookly Help chat">
+  <div class="phead">
+    <div class="avatar" aria-hidden="true">B</div>
+    <div class="who"><b>Bookly Help</b><span>AI assistant · replies in seconds</span></div>
+    <button class="iconbtn" id="menu-btn" aria-label="More options">
+      <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+    </button>
+    <button class="iconbtn" id="close-btn" aria-label="Close chat">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <div class="menu" id="menu">
+      <button id="new-convo">New conversation<small>Start over with a fresh chat</small></button>
+      <a id="hood-link" href="/console" target="_blank" rel="noopener">See under the hood ↗<small>This conversation, step by step</small></a>
+    </div>
+  </div>
+  <div class="msgs" id="msgs" aria-live="polite"></div>
+  <form class="compose" id="compose">
+    <textarea id="input" rows="1" placeholder="Ask about an order, a return, shipping…" aria-label="Message" maxlength="2000"></textarea>
+    <button class="send" id="send" type="submit" aria-label="Send">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+    </button>
+  </form>
+  <div class="fine">AI assistant. Sensitive actions always need your confirmation.</div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const saved = { get(k) { try { return sessionStorage.getItem(k); } catch { return null; } },
+                set(k, v) { try { sessionStorage.setItem(k, v); } catch {} },
+                del(k) { try { sessionStorage.removeItem(k); } catch {} } };
+let passcode = (() => { try { return localStorage.getItem("bookly-passcode") || ""; } catch { return ""; } })();
+let chatId = null, busy = false, cfg = {}, started = false;
+
+// ---- storefront ----
+const BOOKS = [
+  ["Salt and Signal", "E. Marlow", "Hardcover", 28, "#2F5D50", "Staff pick"],
+  ["The Cartographer's Daughter", "R. Okafor", "Hardcover", 32, "#8A4B2D", ""],
+  ["A Field Guide to Quiet Places", "M. Ashby", "Paperback", 18, "#5B6B3A", ""],
+  ["Glass Orchard", "T. Varga", "Hardcover", 30, "#6A3D6B", "New"],
+  ["The Lighthouse Keeper's Atlas", "N. Brennan", "Hardcover", 27, "#1F4E6B", ""],
+  ["Northern Lights Over Water", "S. Halvorsen", "Ebook", 12.99, "#29405C", "Ebook"],
+  ["Tide Tables for Beginners", "P. Quill", "Hardcover", 29, "#3C6E71", ""],
+  ["Bees of the Long Valley", "A. Moreno", "Hardcover", 34, "#A0702A", "Gift idea"],
+  ["The Fox at Fenwick Lane", "D. Price", "Paperback", 14, "#B0552F", ""],
+  ["Lemon Season", "C. Ferraro", "Paperback", 15, "#B8962E", ""],
+];
+$("grid").innerHTML = BOOKS.map(([t, a, f, p, c, tag]) => `
+  <article class="book">
+    <div class="cover" style="background:${c}"><span class="a">${esc(a)}</span><span class="t">${esc(t)}</span></div>
+    ${tag ? `<span class="tag">${esc(tag)}</span>` : ""}
+    <div class="title">${esc(t)}</div><div class="meta">${esc(a)} · ${esc(f)}</div>
+    <div class="row"><span class="price">$${p.toFixed(2)}</span><button class="add" data-toast>Add to cart</button></div>
+  </article>`).join("");
+let toastTimer;
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-toast]")) { $("toast").classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("on"), 2200); }
+});
+
+// ---- widget ----
+async function call(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Demo-Passcode": passcode },
+                                body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401) { askPasscode(); throw new Error("passcode"); }
+  if (!r.ok) throw new Error(data.detail || `Something went wrong (${r.status}).`);
+  return data;
+}
+function md(text) {
+  // Escape everything, then allow paragraphs, simple "- " lists, **bold** and *italic*.
+  const inline = (s) => s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*(.+?)\*/g, "<i>$1</i>");
+  return esc(text).split(/\n{2,}/).map((block) => {
+    const lines = block.split("\n");
+    if (lines.every((l) => /^\s*[-•]\s+/.test(l))) return "<ul>" + lines.map((l) => "<li>" + inline(l.replace(/^\s*[-•]\s+/, "")) + "</li>").join("") + "</ul>";
+    return "<p>" + inline(block).replace(/\n/g, "<br>") + "</p>";
+  }).join("");
+}
+function scroll() { $("msgs").scrollTop = $("msgs").scrollHeight; }
+function add(el) { $("msgs").append(el); scroll(); return el; }
+function bubble(cls, html) { const d = document.createElement("div"); d.className = "m " + cls; d.innerHTML = html; return add(d); }
+function chips(labels, onPick) {
+  const c = document.createElement("div"); c.className = "chips";
+  for (const label of labels) { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.onclick = () => { c.remove(); onPick(label); }; c.append(b); }
+  return add(c);
+}
+function notice(text) { const d = document.createElement("div"); d.className = "notice"; d.textContent = text; add(d); }
+
+async function start() {
+  $("msgs").innerHTML = ""; chatId = null; saved.del("bookly-chat");
+  try {
+    const data = await call("/chat");
+    chatId = data.chat_id; saved.set("bookly-chat", chatId);
+    $("hood-link").href = "/console?chat=" + encodeURIComponent(chatId);
+    bubble("a", md("Hi! I'm Bookly's assistant. I can track orders, start returns, apply promo codes and help with your account. What can I do for you?"));
+    chips(["Where's my order?", "Return or refund", "Apply a promo code", "Reset my password"], send);
+  } catch (e) { if (e.message !== "passcode") notice(e.message); }
+}
+
+async function send(text) {
+  text = (text || "").trim();
+  if (!text || busy) return;
+  if (!chatId) { await start(); if (!chatId) return; }
+  busy = true; $("send").disabled = true;
+  document.querySelectorAll(".chips").forEach((c) => c.remove());
+  bubble("c", esc(text)); $("input").value = ""; autosize();
+  const typing = add(Object.assign(document.createElement("div"), { className: "typing", innerHTML: "<i></i><i></i><i></i>" }));
+  try {
+    const data = await call(`/chat/${chatId}/message`, { text });
+    typing.remove();
+    const tool = (name) => data.trace.filter((e) => e.type === "tool_call" && e.name === name && e.ok).pop();
+    const proposal = tool("propose_action"), done = tool("confirm_action");
+    if (proposal) {
+      const amt = (proposal.result.summary.match(/\$[\d,]+\.\d\d/) || [""])[0];
+      const card = document.createElement("div"); card.className = "card";
+      card.innerHTML = `<span class="k">Please review</span>${amt ? `<span class="amt">${esc(amt)}</span>` : ""}<p>${esc(proposal.result.summary)}</p>`;
+      add(card);
+    }
+    if (done) {
+      const r = done.result, ref = r.return_id || r.refund_id || "";
+      const card = document.createElement("div"); card.className = "card done";
+      card.innerHTML = `<span class="k">Done${ref ? " · " + esc(ref) : ""}</span><span class="amt">${esc(r.refund)}</span><p>Refund to your original payment method within ${esc(r.refund_timeline || "a few business days")}.</p>`;
+      add(card);
+    }
+    bubble("a", md(data.reply));
+    if (data.state.proposals.some((p) => p.status === "pending")) chips(["Yes, go ahead", "No, change something"], send);
+  } catch (e) { typing.remove(); if (e.message !== "passcode") notice(e.message); }
+  busy = false; $("send").disabled = false; $("input").focus();
+}
+
+function askPasscode() {
+  $("msgs").innerHTML = "";
+  const f = document.createElement("form"); f.className = "gate";
+  f.innerHTML = '<b>Enter the demo passcode</b><input type="password" autocomplete="current-password" aria-label="Passcode"><button class="btn" type="submit">Continue</button>';
+  f.onsubmit = (e) => { e.preventDefault(); passcode = f.querySelector("input").value; try { localStorage.setItem("bookly-passcode", passcode); } catch {} start(); };
+  add(f); f.querySelector("input").focus();
+}
+
+function openChat() {
+  document.body.classList.add("chat-open"); $("input").focus();
+  if (!started) { started = true; resume(); }
+}
+async function resume() {
+  // Pick up the same conversation after a page reload, if the server still has it.
+  const id = saved.get("bookly-chat");
+  if (id) {
+    const r = await fetch(`/chat/${encodeURIComponent(id)}`, { headers: { "X-Demo-Passcode": passcode } }).catch(() => null);
+    if (r && r.ok) {
+      const data = await r.json(); chatId = id;
+      $("hood-link").href = "/console?chat=" + encodeURIComponent(chatId);
+      bubble("a", md("Hi! I'm Bookly's assistant. What can I do for you?"));
+      for (const t of data.history) { bubble("c", esc(t.text)); bubble("a", md(t.reply)); }
+      if (data.state.proposals.some((p) => p.status === "pending")) chips(["Yes, go ahead", "No, change something"], send);
+      return;
+    }
+  }
+  if (cfg.passcode_required && !passcode) askPasscode(); else start();
+}
+function autosize() { const t = $("input"); t.style.height = "42px"; t.style.height = Math.min(t.scrollHeight, 120) + "px"; }
+
+$("launcher").onclick = openChat;
+$("hero-help").onclick = () => { openChat(); };
+$("close-btn").onclick = () => { document.body.classList.remove("chat-open"); $("menu").classList.remove("on"); };
+$("menu-btn").onclick = (e) => { e.stopPropagation(); $("menu").classList.toggle("on"); };
+document.addEventListener("click", (e) => { if (!e.target.closest("#menu")) $("menu").classList.remove("on"); });
+$("new-convo").onclick = () => { $("menu").classList.remove("on"); start(); };
+$("compose").onsubmit = (e) => { e.preventDefault(); send($("input").value); };
+$("input").addEventListener("input", autosize);
+$("input").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send($("input").value); } };
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("close-btn").click(); });
+
+(async () => {
+  cfg = await fetch("/config").then((r) => r.json()).catch(() => ({}));
+  if (cfg.promotion) {
+    const ends = new Date(cfg.promotion.ends_on + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    $("promo-bar").innerHTML = `Winter sale: <b>${esc(cfg.promotion.code)}</b> takes ${esc(cfg.promotion.percent_off)}% off books on orders of ${esc(cfg.promotion.minimum)}+ · through ${esc(ends)}`;
+  }
+  if (cfg.api_key_set === false) {
+    $("launcher").onclick = () => { openChatBare(); };
+  }
+})();
+function openChatBare() {
+  document.body.classList.add("chat-open"); started = true; $("msgs").innerHTML = "";
+  notice("The assistant needs an Anthropic API key. Add ANTHROPIC_API_KEY to the .env file and restart the server.");
+}
+</script>
+</body>
+</html>

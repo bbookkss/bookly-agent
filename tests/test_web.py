@@ -16,7 +16,8 @@ def web(script, passcode=None):
 
 def test_page_and_api_docs_are_served():
     client, _ = web([])
-    assert "Bookly Demo Console" in client.get("/").text
+    assert "Bookly Help" in client.get("/").text             # the storefront with the widget
+    assert "Bookly Demo Console" in client.get("/console").text
     assert client.get("/api/openapi.json").json()["info"]["title"] == "Bookly API"
     assert client.get("/config").json()["data"] == "local data"
 
@@ -46,6 +47,11 @@ def test_full_return_through_the_web_endpoints():
     assert r2["outcome"] == "Resolved" and r2["totals"]["model_calls"] == 7
     assert backend.list_returns("BK-1002")[0]["return_id"] == "RMA-1002-1"
 
+    # The console can replay a chat that started in the storefront widget.
+    h = client.get(f"/chat/{chat['chat_id']}").json()
+    assert [t["text"] for t in h["history"]] == ["return Salt and Signal, maya.chen@example.com BK-1002", "Yes, go ahead"]
+    assert h["settings"]["return_window_days"] == 30 and h["outcome"] == "Resolved"
+
     # Reset puts the data back.
     assert client.post("/reset-data").json() == {"ok": True}
     assert backend.list_returns("BK-1002") == []
@@ -62,3 +68,11 @@ def test_unknown_chat_is_a_clear_error():
     client, _ = web([])
     r = client.post("/chat/nope/message", json={"text": "hi"})
     assert r.status_code == 404 and "expired" in r.json()["detail"]
+
+
+def test_missing_api_key_is_a_clear_message(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    client = TestClient(create_web_app(backend=LocalBackend.from_seed()))
+    assert client.get("/config").json()["api_key_set"] is False
+    r = client.post("/chat")
+    assert r.status_code == 503 and "ANTHROPIC_API_KEY" in r.json()["detail"]

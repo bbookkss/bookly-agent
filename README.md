@@ -10,26 +10,34 @@ guarantee anything that touches money or accounts; the model should handle the c
 
 ## Run it
 
+You need [uv](https://docs.astral.sh/uv/) and an Anthropic API key. Nothing else: without a
+database the app uses the seed data in memory, so no Supabase is needed.
+
 ```bash
+git clone https://github.com/bbookkss/bookly-agent && cd bookly-agent
 uv sync
-cp .env.example .env            # add ANTHROPIC_API_KEY
+cp .env.example .env            # then paste your key after ANTHROPIC_API_KEY=
 uv run uvicorn bookly.web.main:app --port 8000
 ```
 
-Open http://localhost:8000. The left side is what a customer sees; the right side shows every
-Claude call, tool call, HTTP request to Bookly's systems, and guardrail decision, live. Bookly's
-API docs are at http://localhost:8000/api/docs.
+Then open:
 
-Without a database the app uses the seed data in memory. To use Supabase, run
-`supabase/migrations/001_systems.sql` then `supabase/seed.sql` in a new project and set
-`BOOKLY_DATABASE_URL` (see [docs/DATA.md](docs/DATA.md)).
+| Page | What it is |
+|---|---|
+| http://localhost:8000 | **The Bookly storefront.** Click "Need help?" in the corner to chat as a customer. |
+| http://localhost:8000/console | **Under the hood.** The same agent with every Claude call, tool call, API request and guardrail visible. In the widget, "⋯ → See under the hood" opens your current conversation here. |
+| http://localhost:8000/api/docs | Bookly's API (the systems the agent's tools call), interactive. |
+
+To use Supabase instead of the in-memory data, run `supabase/migrations/*.sql` then
+`supabase/seed.sql` in a new project and set `BOOKLY_DATABASE_URL` (see [docs/DATA.md](docs/DATA.md)).
 
 Other ways in:
 
 ```bash
 uv run python cli.py --trace                  # chat in the terminal
-uv run python scripts/run_scenarios.py        # the demo scenarios against the real model (~$0.20)
-uv run pytest                                 # 150 tests, no API key or database needed
+uv run python scripts/run_scenarios.py        # the demo scenarios against the real model (~$0.30)
+uv run python scripts/eval_breadth.py         # 39 graded scenarios against the real model (~$0.85)
+uv run pytest                                 # 151 tests, no API key or database needed
 ```
 
 Test customers: `maya.chen@example.com` (BK-1001 to BK-1004), `jordan.patel@example.com`

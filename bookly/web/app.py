@@ -12,6 +12,7 @@ One process serves three things:
 from __future__ import annotations
 
 import hmac
+import os
 import secrets
 import threading
 from collections import OrderedDict
@@ -44,6 +45,8 @@ class Chat:
         self.agent = Agent(api=self.api, **({"llm": llm_factory()} if llm_factory else {}))
         self.lock = threading.Lock()  # one message at a time per chat
         self.totals = {"model_calls": 0, "input": 0, "cache_read": 0, "cache_write": 0, "output": 0}
+        self.history: list[dict] = []  # every turn, so the console can replay a chat started in the widget
+        self.settings: dict = {}
 
 
 def _settings() -> dict:
@@ -159,8 +162,14 @@ def create_web_app(backend=None, llm_factory=None, passcode: str | None = None) 
 
 
     @app.get("/")
-    def index():
-        return FileResponse(STATIC / "index.html")
+    def storefront():
+        """The Bookly homepage, with the support widget in the corner."""
+        return FileResponse(STATIC / "store.html")
+
+    @app.get("/console")
+    def console():
+        """The same agent with everything visible: tool calls, API requests, guardrails, state."""
+        return FileResponse(STATIC / "console.html")
 
 
     @app.get("/config")
@@ -170,6 +179,13 @@ def create_web_app(backend=None, llm_factory=None, passcode: str | None = None) 
             "today": config.today().isoformat(),
             "data": "Supabase" if config.database_url() else "local data",
             "passcode_required": passcode is not None,
+        "api_key_set": bool(os.environ.get("ANTHROPIC_API_KEY")) or llm_factory is not None,
+        "promotion": {
+            "code": policy.SETTINGS.promo_code,
+            "percent_off": policy.SETTINGS.promo_percent_off,
+            "ends_on": policy.SETTINGS.promo_ends_on.isoformat(),
+            "minimum": policy.money(policy.SETTINGS.promo_minimum_order_cents).removesuffix(".00"),
+        },
         }
 
 
@@ -177,12 +193,15 @@ def create_web_app(backend=None, llm_factory=None, passcode: str | None = None) 
     def new_chat(x_demo_passcode: str | None = Header(default=None)):
         """Start a conversation. Re-reads policy.toml and the knowledge docs, so CX edits apply now."""
         _check(x_demo_passcode)
+        if llm_factory is None and not os.environ.get("ANTHROPIC_API_KEY"):
+            raise HTTPException(503, "No ANTHROPIC_API_KEY set. Add it to .env and restart the server.")
         try:
             policy.reload_settings()
         except policy.PolicyConfigError as e:
             raise HTTPException(422, f"policy.toml was not applied: {e}")
         chat_id = secrets.token_urlsafe(12)
         chat = Chat(backend, llm_factory)
+        chat.settings = _settings()
         with lock:
             chats[chat_id] = chat
             while len(chats) > MAX_CHATS:
@@ -198,7 +217,17 @@ def create_web_app(backend=None, llm_factory=None, passcode: str | None = None) 
             result = chat.agent.respond(body.text)
             for k in chat.totals:
                 chat.totals[k] += result.usage.get(k, 0)
-            return {"reply": result.reply, "trace": result.trace, "usage": result.usage, **_snapshot(chat)}
+            turn = {"text": body.text, "reply": result.reply, "trace": result.trace, "usage": result.usage}
+            chat.history.append(turn)
+            return {**turn, **_snapshot(chat)}
+
+    @app.get("/chat/{chat_id}")
+    def chat_history(chat_id: str, x_demo_passcode: str | None = Header(default=None)):
+        """Everything so far in one chat, for opening a widget conversation in the console."""
+        _check(x_demo_passcode)
+        chat = _chat(chat_id)
+        with chat.lock:
+            return {"chat_id": chat_id, "settings": chat.settings, "history": chat.history, **_snapshot(chat)}
 
 
     @app.post("/reset-data")

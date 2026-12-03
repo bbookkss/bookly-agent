@@ -151,7 +151,8 @@ tr.hl td { background: var(--brand-soft); }
 <body>
 <div class="window">
   <div class="titlebar">
-    <span class="name">Bookly support agent · demo</span>
+    <span class="name">Bookly support agent · under the hood</span>
+    <a class="tag" href="/" style="text-decoration:none">← Storefront</a>
     <div class="controls">
       <span class="tag" id="cfg-model">model …</span>
       <span class="tag" id="cfg-today">today …</span>
@@ -283,15 +284,36 @@ async function send(text) {
   try {
     const data = await call(`/chat/${chatId}/message`, { text });
     typing.remove();
-    const proposal = data.trace.filter((e) => e.type === "tool_call" && e.name === "propose_action" && e.ok).pop();
-    const done = data.trace.filter((e) => e.type === "tool_call" && e.name === "confirm_action" && e.ok).pop();
-    if (proposal) proposalCard(proposal.result, false);
-    if (done) doneCard(done.result);
-    bubble("a", md(data.reply));
+    showTurn(text, data);
     if (data.state.proposals.some((p) => p.status === "pending")) quickReplies();
-    renderTurn(text, data); renderSnapshot(data);
+    renderSnapshot(data);
   } catch (e) { typing.remove(); if (e.message !== "passcode") bubble("a", md("Something went wrong: " + e.message)); }
   busy = false; $("send-btn").disabled = false; $("input").focus();
+}
+
+function showTurn(text, data) {
+  const proposal = data.trace.filter((e) => e.type === "tool_call" && e.name === "propose_action" && e.ok).pop();
+  const done = data.trace.filter((e) => e.type === "tool_call" && e.name === "confirm_action" && e.ok).pop();
+  if (proposal) proposalCard(proposal.result);
+  if (done) doneCard(done.result);
+  bubble("a", md(data.reply));
+  renderTurn(text, data);
+}
+
+// Open a conversation that started in the storefront widget (/console?chat=…).
+async function replay(id) {
+  const loading = bubble("a typing", "Loading this conversation…");
+  const r = await fetch(`/chat/${encodeURIComponent(id)}`, { headers: { "X-Demo-Passcode": passcode } });
+  loading.remove();
+  if (r.status === 401) { showGate("Wrong passcode."); return false; }
+  if (!r.ok) return false;
+  const data = await r.json();
+  chatId = data.chat_id; renderSettings(data.settings);
+  bubble("a", md("Hi! I'm Bookly's support assistant. I can help with orders, returns, shipping and your account. What can I do for you?"));
+  for (const t of data.history) { turnNo += 1; mark("turn " + turnNo); bubble("c", esc(t.text)); showTurn(t.text, t); }
+  if (data.state.proposals.some((p) => p.status === "pending")) quickReplies();
+  renderSnapshot(data);
+  return true;
 }
 
 function proposalCard(r) {
@@ -437,7 +459,9 @@ document.querySelectorAll("[data-say]").forEach((b) => b.onclick = () => send(b.
   $("cfg-model").textContent = cfg.model;
   $("cfg-today").textContent = "today " + new Date(cfg.today + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
   $("cfg-data").textContent = cfg.data;
-  if (cfg.passcode_required && !passcode) showGate(); else newChat();
+  const shared = new URLSearchParams(location.search).get("chat");
+  if (cfg.passcode_required && !passcode) showGate();
+  else if (!(shared && await replay(shared))) newChat();
 })();
 </script>
 </body>
