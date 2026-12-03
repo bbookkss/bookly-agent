@@ -5,6 +5,7 @@ Every query is a fixed SQL string with %s placeholders: callers choose values, n
 
 from __future__ import annotations
 
+import atexit
 from datetime import date, datetime, timezone
 
 from psycopg.rows import dict_row
@@ -46,6 +47,7 @@ class PostgresBackend:
         except Exception:
             self.pool.close()
             raise
+        atexit.register(self.close)
 
     def _one(self, sql: str, *params) -> dict | None:
         with self.pool.connection() as conn:
@@ -279,4 +281,5 @@ class PostgresBackend:
             conn.execute(SEED_SQL_PATH.read_text())
 
     def close(self) -> None:
-        self.pool.close()
+        if not self.pool.closed:
+            self.pool.close()
