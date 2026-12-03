@@ -206,9 +206,9 @@ def normalize_order_id(value: str) -> str:
     return f"BK-{m.group(1)}" if m else v
 
 
-def _load_order(ctx: ToolContext, order_id: str) -> dict | None:
+def _load_order(ctx: ToolContext, order_id: str, order: dict | None = None) -> dict | None:
     """One order as the tools see it, assembled from three systems: orders, shipping, returns."""
-    order = ctx.api.get_order(order_id)
+    order = order or ctx.api.get_order(order_id)
     if order is None:
         return None
     shipment = ctx.api.get_shipment(order_id) or {}
@@ -247,7 +247,7 @@ def _owned_order(ctx: ToolContext, order_id: str) -> dict | None:
     head = ctx.api.get_order(order_id)
     if head is None or not _owns(ctx.state, head):
         return None
-    return _load_order(ctx, order_id)
+    return _load_order(ctx, order_id, head)
 
 
 def _mask_email(email: str) -> str:
@@ -405,8 +405,8 @@ def list_orders(ctx: ToolContext) -> dict:
 
 
 def track_shipment(ctx: ToolContext, order_id: str) -> dict:
-    order = _owned_order(ctx, order_id)
-    if order is None:
+    order = ctx.api.get_order(normalize_order_id(order_id))
+    if order is None or not _owns(ctx.state, order):
         return _ORDER_NOT_FOUND
     ctx.state.selected_order_id = order["order_id"]
     shipment = ctx.api.get_shipment(order["order_id"])
@@ -418,6 +418,7 @@ def track_shipment(ctx: ToolContext, order_id: str) -> dict:
             "status": order["status"],
             "message": "This order has not shipped yet, so there is no tracking.",
         }
+    dated = {**order, "estimated_delivery": shipment["estimated_delivery"], "delivered_at": shipment["delivered_at"]}
     return {
         "ok": True,
         "order_id": order["order_id"],
@@ -431,8 +432,8 @@ def track_shipment(ctx: ToolContext, order_id: str) -> dict:
         "events": shipment["events"][:10],
         "computed": {
             "today": ctx.today.isoformat(),
-            "business_days_late": policy.business_days_late(order, ctx.today),
-            "significantly_late": policy.is_significantly_late(order, ctx.today),
+            "business_days_late": policy.business_days_late(dated, ctx.today),
+            "significantly_late": policy.is_significantly_late(dated, ctx.today),
         },
     }
 
