@@ -302,9 +302,16 @@ function md(text) {
   // Escape everything, then allow paragraphs, simple "- " lists, **bold** and *italic*.
   const inline = (s) => s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*(.+?)\*/g, "<i>$1</i>");
   return esc(text).split(/\n{2,}/).map((block) => {
-    const lines = block.split("\n");
-    if (lines.every((l) => /^\s*[-•]\s+/.test(l))) return "<ul>" + lines.map((l) => "<li>" + inline(l.replace(/^\s*[-•]\s+/, "")) + "</li>").join("") + "</ul>";
-    return "<p>" + inline(block).replace(/\n/g, "<br>") + "</p>";
+    // A block can mix a lead-in line with a list ("I'll need:\n- email\n- order number").
+    const out = []; let para = [], items = [];
+    const flushP = () => { if (para.length) out.push("<p>" + inline(para.join("<br>")) + "</p>"); para = []; };
+    const flushL = () => { if (items.length) out.push("<ul>" + items.map((i) => "<li>" + inline(i) + "</li>").join("") + "</ul>"); items = []; };
+    for (const l of block.split("\n")) {
+      if (/^\s*[-•*]\s+/.test(l)) { flushP(); items.push(l.replace(/^\s*[-•*]\s+/, "")); }
+      else { flushL(); para.push(l); }
+    }
+    flushP(); flushL();
+    return out.join("");
   }).join("");
 }
 function scroll() { $("msgs").scrollTop = $("msgs").scrollHeight; }
