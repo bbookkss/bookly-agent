@@ -353,6 +353,9 @@ def _tracking_released(state: ConversationState, order_id: str) -> bool:
 
 
 def _hold_tracking(state: ConversationState, order_id: str, tracking_number: str | None) -> None:
+    # Once a person has the chat, they take the ZIP. Don't put the box back up.
+    if state.handoff:
+        return
     if tracking_number and not _tracking_released(state, order_id):
         state.zip_challenge = order_id
 
@@ -967,6 +970,7 @@ def escalate_to_human(ctx: ToolContext, reason: str, summary: str) -> dict:
         "rules": rules,
     })
     state.pending_rules.clear()
+    state.zip_challenge = None
     if not state.handoff or state.handoff.get("status") != "active":
         state.handoff = {
             "status": "waiting",

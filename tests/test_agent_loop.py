@@ -252,11 +252,12 @@ def test_missed_followup_is_escalated_even_if_the_model_only_promises_an_email()
     assert "broken_promise" in rules
     assert any(e["name"] == "escalate_to_human" and e["ok"] for e in events(r, "tool_call"))
     assert r.state["handoff"]["status"] == "waiting"
+    assert r.state["zip_challenge"] is None
     assert "email you within" not in r.reply
     assert "ESC-1042" in r.reply
-    # The model is not called again while a teammate is expected.
+    # The model is not called again while a teammate is expected. The widget says "waiting" once.
     quiet = a.respond("Are you still there?")
-    assert quiet.usage["model_calls"] == 0 and "teammate" in quiet.reply.lower()
+    assert quiet.usage["model_calls"] == 0 and quiet.reply == ""
     assert len(llm.requests) == 3
 
 
@@ -271,6 +272,38 @@ def test_a_written_record_still_sends_after_the_handoff():
     assert sent and sent[0]["to"] == JORDAN and sent[0]["ticket_id"]
     assert r.usage["model_calls"] == 0
     assert "which email" not in r.reply.lower()
+
+
+def test_a_zip_submitted_after_handoff_gets_a_clear_answer():
+    a, llm = make_agent([
+        F.tools(("verify_customer", {"email": JORDAN, "order_id": "BK-2002"})),
+        F.tools(("get_order", {"order_id": "BK-2002"})),
+        F.text("Someone will email you within 1 business day."),
+    ])
+    handed = a.respond("Where is my order? jordan.patel@example.com, BK-2002")
+    assert handed.state["handoff"]["status"] == "waiting"
+    assert handed.state["zip_challenge"] is None
+    # 80302 is Maya's ZIP, not Jordan's. The customer still gets a straight answer, and the model stays out.
+    wrong = a.respond("The shipping ZIP for BK-2002 is 80302")
+    assert wrong.usage["model_calls"] == 0
+    assert "doesn't match" in wrong.reply and "2 tries left" in wrong.reply
+    assert a.state.zip_challenge is None
+    assert a.respond("hello?").reply == ""
+    match = a.respond("The shipping ZIP for BK-2002 is 78701")
+    assert "matches" in match.reply and "BK-2002" in a.state.postal_verified
+    assert len(llm.requests) == 3
+    # Three misses locks the chat. A later correct ZIP is told that, not silently dropped.
+    locked_agent, _ = make_agent([
+        F.tools(("verify_customer", {"email": JORDAN, "order_id": "BK-2002"})),
+        F.tools(("get_order", {"order_id": "BK-2002"})),
+        F.text("Someone will email you within 1 business day."),
+    ])
+    locked_agent.respond("Where is my order? jordan.patel@example.com, BK-2002")
+    assert "2 tries left" in locked_agent.respond("The shipping ZIP for BK-2002 is 11111").reply
+    assert "1 try left" in locked_agent.respond("The shipping ZIP for BK-2002 is 22222").reply
+    assert "no tries left" in locked_agent.respond("The shipping ZIP for BK-2002 is 33333").reply
+    assert "no tries left" in locked_agent.respond("The shipping ZIP for BK-2002 is 78701").reply
+    assert "BK-2002" not in locked_agent.state.postal_verified
 
 
 def test_a_typed_zip_is_checked_before_the_model_replies():

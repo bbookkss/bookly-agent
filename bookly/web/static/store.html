@@ -139,17 +139,19 @@ body.hood-open .hood { display: flex; }
 .fine { text-align: center; font-size: 11.5px; color: var(--muted); padding: 0 10px 8px; background: var(--card); }
 .fine a { color: var(--green); }
 .notice { align-self: stretch; font-size: 13px; color: var(--bad); background: #FBEDEB; border-radius: 10px; padding: 10px 12px; }
-.joined { align-self: stretch; font-size: 13px; color: var(--green); background: var(--green-soft); border-radius: 10px; padding: 10px 12px; text-align: center; }
+.joined, .waiting { align-self: stretch; font-size: 13px; color: var(--green); background: var(--green-soft); border-radius: 10px; padding: 10px 12px; text-align: center; }
 .zipbox { align-self: stretch; border: 1px solid var(--green); border-radius: 12px; padding: 12px; background: var(--card); display: flex; flex-direction: column; gap: 8px; }
 .zipbox .k { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--green); }
 .zipbox form { display: flex; gap: 8px; }
 .zipbox input { flex: 1; font: 14px/1.4 var(--sans); padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
 .hood .pin { align-self: stretch; font-size: 12.5px; color: var(--muted); background: var(--gold-soft); border-radius: 12px; padding: 10px 12px; }
 .hood .pin a { color: var(--green); }
-.hood .m.h { align-self: stretch; max-width: none; font-size: 12.5px; background: #F7F4EC; border: 1px solid var(--line); }
-.hood .m.h b { display: block; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--green); margin-bottom: 3px; }
-.hood .m.h.bad { background: #FBEDEB; }
-.hood .m.h code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; white-space: pre-wrap; }
+.hood .step { align-self: stretch; font-size: 13px; background: #F7F4EC; border: 1px solid var(--line); border-radius: 10px; }
+.hood .step.bad { background: #FBEDEB; }
+.hood .step summary { cursor: pointer; padding: 7px 10px; line-height: 1.35; }
+.hood .step summary:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
+.hood .step .body { padding: 0 10px 8px; display: flex; flex-direction: column; gap: 6px; }
+.hood .step pre { margin: 0; max-height: 220px; overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; white-space: pre-wrap; color: var(--ink); }
 .gate { display: flex; flex-direction: column; gap: 8px; padding: 20px; }
 .gate input { font: inherit; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; }
 
@@ -263,7 +265,7 @@ const saved = { get(k) { try { return sessionStorage.getItem(k); } catch { retur
                 set(k, v) { try { sessionStorage.setItem(k, v); } catch {} },
                 del(k) { try { sessionStorage.removeItem(k); } catch {} } };
 let passcode = (() => { try { return localStorage.getItem("bookly-passcode") || ""; } catch { return ""; } })();
-let chatId = null, busy = false, cfg = {}, started = false, seen = 0, pollTimer = null, hoodPinned = false;
+let chatId = null, busy = false, cfg = {}, started = false, renderedUpTo = 0, pollTimer = null, hoodPinned = false;
 
 // ---- storefront ----
 const BOOKS = [
@@ -323,7 +325,7 @@ async function start() {
   chatId = null; saved.del("bookly-chat"); stopPoll();
   try {
     const data = await call("/chat");
-    chatId = data.chat_id; saved.set("bookly-chat", chatId); seen = 0;
+    chatId = data.chat_id; saved.set("bookly-chat", chatId); renderedUpTo = 0;
     $("cx-link").href = "/console?chat=" + encodeURIComponent(chatId);
     pinHood();
     bubble("a", md("Hi! I'm Bookly's assistant. I can track orders, start returns, apply promo codes and help with your account. What can I do for you?"));
@@ -337,7 +339,9 @@ async function send(text) {
   if (!chatId) { await start(); if (!chatId) return; }
   busy = true; $("send").disabled = true;
   document.querySelectorAll(".chips").forEach((c) => c.remove());
-  bubble("c", esc(text)); $("input").value = ""; autosize();
+  const pending = bubble("c", esc(text));
+  pending.dataset.pending = "1";
+  $("input").value = ""; autosize();
   const typing = statusRow();
   try {
     const data = await streamTurn(text, typing.say);
@@ -356,8 +360,14 @@ async function send(text) {
       card.innerHTML = `<span class="k">Done${ref ? " · " + esc(ref) : ""}</span><span class="amt">${esc(r.refund)}</span><p>Refund to your original payment method within ${esc(r.refund_timeline || "a few business days")}.</p>`;
       add(card);
     }
-    if (data.reply) bubble("a", md(data.reply));
-    seen += 1;
+    const index = (data.history_length || 0) - 1;
+    if (index >= 0 && turnNode(index)) pending.remove();
+    else if (index >= 0) {
+      pending.dataset.turn = String(index);
+      delete pending.dataset.pending;
+      if (data.reply) bubble("a", md(data.reply)).dataset.turn = String(index);
+    } else if (data.reply) bubble("a", md(data.reply));
+    if (data.history_length) renderedUpTo = data.history_length;
     applyLive(data);
     if (data.state.proposals.some((p) => p.status === "pending")) chips(["Yes, go ahead", "No, change something"], send);
   } catch (e) { typing.remove(); if (e.message !== "passcode") notice(e.message); }
@@ -432,8 +442,8 @@ async function resume() {
       $("cx-link").href = "/console?chat=" + encodeURIComponent(chatId);
       pinHood();
       bubble("a", md("Hi! I'm Bookly's assistant. What can I do for you?"));
-      for (const t of data.history) renderItem(t);
-      seen = data.history.length;
+      for (let i = 0; i < data.history.length; i++) renderItem(i, data.history[i]);
+      renderedUpTo = data.history.length;
       applyLive(data);
       if (data.state.proposals.some((p) => p.status === "pending")) chips(["Yes, go ahead", "No, change something"], send);
       return;
@@ -477,50 +487,151 @@ function pinHood() {
   d.innerHTML = "The knowledge docs are loaded in full on every turn, and policy.toml is read by code. There is no retrieval step and no vector store. <a href=\"/docs/DECISIONS.md\" target=\"_blank\" rel=\"noopener\">Why, in How we decided</a>.";
   $("hood-msgs").append(d);
 }
-function hoodBubble(html, bad) {
-  const d = document.createElement("div"); d.className = "m h" + (bad ? " bad" : ""); d.innerHTML = html;
-  $("hood-msgs").append(d); $("hood-msgs").scrollTop = $("hood-msgs").scrollHeight;
+function turnNode(index) { return document.querySelector('#msgs [data-turn="' + index + '"]'); }
+function hoodStep(headline, blocks, bad) {
+  const box = $("hood-msgs");
+  const signature = (blocks || []).map((b) => (b && (b.label ? b.label + "\n" : "") + (b.text || "")) || "").join("\n");
+  const last = box.lastElementChild;
+  if (last && last.dataset.headline === headline && last.dataset.signature === signature) {
+    const n = Number(last.dataset.count || 1) + 1;
+    last.dataset.count = String(n);
+    last.querySelector("summary").textContent = headline + " × " + n;
+    return;
+  }
+  const d = document.createElement("details");
+  d.className = "step" + (bad ? " bad" : "");
+  d.dataset.headline = headline;
+  d.dataset.signature = signature;
+  d.dataset.count = "1";
+  const summary = document.createElement("summary");
+  summary.textContent = headline;
+  const body = document.createElement("div");
+  body.className = "body";
+  for (const block of blocks || []) {
+    if (!block || !block.text) continue;
+    const pre = document.createElement("pre");
+    pre.textContent = (block.label ? block.label + "\n" : "") + block.text;
+    body.append(pre);
+  }
+  d.append(summary, body);
+  box.append(d);
+  box.scrollTop = box.scrollHeight;
+}
+function policyDoc(name) {
+  const doc = String(name || "").replace(/\.md$/i, "");
+  if (/shipping/i.test(doc)) return "the shipping policy";
+  if (/return/i.test(doc)) return "the returns policy";
+  return doc || "the policy";
+}
+function toolHeadline(e) {
+  const input = e.input || {};
+  const order = input.order_id || "";
+  const result = e.result || {};
+  if (e.name === "verify_customer") {
+    if (!e.ok) return "The email and order number didn't match";
+    const who = result.first_name || input.email || "this customer";
+    return "Checked that this is " + who + " (email + order number)";
+  }
+  if (e.name === "get_order") return "Looked up order " + (order || "the order") + " in Orders";
+  if (e.name === "list_orders") return "Listed this customer's orders";
+  if (e.name === "track_shipment") return "Looked up tracking for " + (order || "the order");
+  if (e.name === "confirm_shipping_zip") {
+    return result.postal_confirmed
+      ? "The shipping ZIP for " + (order || "the order") + " matched"
+      : "The shipping ZIP for " + (order || "the order") + " didn't match";
+  }
+  if (e.name === "escalate_to_human") return "Asked a teammate to join this chat";
+  if (e.name === "send_conversation_record") return "Emailed a copy of this chat to the address on the account";
+  if (e.name === "get_return_status") return "Looked up return " + (input.return_id || "");
+  if (e.name === "check_return_eligibility") return "Checked what can be returned from " + (order || "the order");
+  if (e.name === "propose_action") return "Wrote up what would happen if they say yes";
+  if (e.name === "confirm_action") {
+    const code = (result.error || {}).code;
+    if (code === "AWAITING_CUSTOMER_CONFIRMATION") return "Waited, because they haven't agreed yet";
+    return e.ok ? "Did what they agreed to" : "Couldn't do that yet";
+  }
+  if (e.name === "check_promotion") return "Checked the code " + (input.code || "");
+  if (e.name === "send_password_reset") return "Sent a password reset, or said the same thing if there's no account";
+  return e.name || "Did a lookup";
+}
+function ruleHeadline(id) {
+  if (id === "broken_promise") return "Rule fired: Bookly missed a follow-up, so a person needs to step in";
+  if (id === "repeat_contact") return "Rule fired: they're already waiting on an open request";
+  if (id === "asked_for_human") return "Rule fired: they asked to talk to a person";
+  if (id === "sustained_frustration") return "Rule fired: they've been frustrated more than once";
+  if (id === "cannot_change_address") return "Rule fired: changing a shipping address needs a person";
+  return "Rule fired: a person needs to step in";
 }
 function renderHoodEvent(e) {
   if (!e || e.type === "turn" || e.type === "model_call" || e.type === "reply") return;
   if (e.type === "tool_call") {
-    const params = Object.entries(e.input || {}).map(([k, v]) => k + "=" + JSON.stringify(v)).join(", ");
-    hoodBubble("<b>" + esc(e.name) + "</b><code>" + esc(params || "(no parameters)") + "</code>");
-    hoodBubble("<b>Result" + (e.ok ? "" : " · blocked") + "</b><code>" + esc(JSON.stringify(e.result, null, 2)) + "</code>", !e.ok);
-    for (const c of e.api_calls || []) hoodBubble("<b>Bookly API</b><code>" + esc(c.method + " " + c.path + " → " + (c.status ?? "unreachable")) + "</code>", c.status >= 400);
-    if (e.policy && e.policy.length) hoodBubble("<b>policy.toml</b><code>" + esc(e.policy.map((p) => p.key + " = " + p.value).join("\n")) + "</code>");
+    const blocks = [
+      { label: "Parameters", text: JSON.stringify(e.input || {}, null, 2) },
+      { label: "Output", text: JSON.stringify(e.result, null, 2) },
+    ];
+    for (const c of e.api_calls || []) blocks.push({ label: "Bookly API", text: c.method + " " + c.path + " → " + (c.status ?? "unreachable") });
+    if (e.policy && e.policy.length) blocks.push({ label: "policy.toml", text: e.policy.map((p) => p.key + " = " + p.value).join("\n") });
+    hoodStep(toolHeadline(e), blocks, !e.ok);
     return;
   }
   if (e.type === "grounding") {
-    hoodBubble("<b>Guardrail · grounding</b>" + esc(e.ok ? "Every id and amount is in a tool result, the knowledge base, or what the customer wrote." : "Flagged " + (e.unsupported || []).join(", ") + " and asked for a rewrite."), !e.ok);
+    hoodStep(
+      e.ok
+        ? "Checked that every order number and amount in the reply came from a lookup"
+        : "Held the reply back because it mentioned something we hadn't looked up",
+      [{ text: e.ok ? "Passed." : "Flagged " + (e.unsupported || []).join(", ") }],
+      !e.ok,
+    );
     return;
   }
   if (e.type === "knowledge") {
-    const cites = (e.citations || []).map((c) => c.doc + " → " + c.section).join("; ");
-    hoodBubble("<b>Knowledge · loaded in full</b>" + esc(cites) + "<br>" + esc(e.note || ""));
+    const cites = e.citations || [];
+    const first = cites[0] || {};
+    const section = String(first.section || "that").toLowerCase();
+    hoodStep(
+      "Read the " + section + " section of " + policyDoc(first.doc),
+      cites.map((c) => ({ label: c.doc, text: c.section })),
+    );
     return;
   }
   if (e.type === "escalation_rule") {
-    hoodBubble("<b>Escalation rule · " + esc(e.id) + "</b>" + esc(e.why));
+    hoodStep(ruleHeadline(e.id), [{ text: e.why || "" }]);
     return;
   }
   if (e.type === "handoff") {
-    hoodBubble("<b>Handoff · " + esc(e.status) + "</b>" + esc(e.note || ""));
+    const waiting = e.status !== "active";
+    hoodStep(
+      waiting
+        ? "Waiting for a teammate; the assistant is staying quiet"
+        : "A teammate has the chat; the assistant is staying quiet",
+      [{ text: e.note || "" }],
+    );
   }
 }
-function renderItem(t) {
-  if (t.kind === "join") { const d = document.createElement("div"); d.className = "joined"; d.textContent = t.text; add(d); hoodBubble("<b>Teammate joined</b>" + esc(t.text)); return; }
-  if (t.kind === "human") { bubble("a", md("**" + (t.agent_name || "Bookly") + ":** " + t.text)); hoodBubble("<b>Teammate</b>" + esc(t.text)); return; }
-  bubble("c", esc(t.text));
-  if (t.reply) bubble("a", md(t.reply));
-  for (const e of t.trace || []) renderHoodEvent(e);
+function renderItem(index, t) {
+  if (turnNode(index)) return;
+  if (t.kind === "join") {
+    const d = document.createElement("div"); d.className = "joined"; d.dataset.turn = String(index); d.textContent = t.text; add(d);
+    hoodStep((t.agent_name || "A teammate") + " joined the chat", [{ text: t.text }]);
+    return;
+  }
+  if (t.kind === "human") {
+    const b = bubble("a", md("**" + (t.agent_name || "Bookly") + ":** " + t.text));
+    b.dataset.turn = String(index);
+    hoodStep((t.agent_name || "A teammate") + " wrote in the chat", [{ text: t.text }]);
+    return;
+  }
+  const c = bubble("c", esc(t.text));
+  c.dataset.turn = String(index);
+  if (t.reply) bubble("a", md(t.reply)).dataset.turn = String(index);
+  for (const ev of t.trace || []) renderHoodEvent(ev);
 }
 function zipForm(orderId) {
   const existing = document.querySelector(".zipbox");
   if (existing && existing.dataset.order === orderId) return;
   document.querySelectorAll(".zipbox").forEach((z) => z.remove());
   const box = document.createElement("div"); box.className = "zipbox"; box.dataset.order = orderId;
-  box.innerHTML = `<span class="k">Confirm the shipping ZIP for ${esc(orderId)}</span><form><input inputmode="numeric" maxlength="10" placeholder="80302" aria-label="Shipping ZIP"><button class="btn" type="submit">Confirm</button></form>`;
+  box.innerHTML = `<span class="k">Confirm the shipping ZIP for ${esc(orderId)}</span><form><input inputmode="numeric" maxlength="10" placeholder="5-digit ZIP" aria-label="Shipping ZIP"><button class="btn" type="submit">Confirm</button></form>`;
   box.querySelector("form").onsubmit = (e) => {
     e.preventDefault();
     const zip = box.querySelector("input").value.trim();
@@ -530,6 +641,14 @@ function zipForm(orderId) {
   };
   add(box);
 }
+function setWaiting(on) {
+  const existing = document.querySelector("#msgs .waiting");
+  if (!on) { if (existing) existing.remove(); return; }
+  if (existing) return;
+  const d = document.createElement("div"); d.className = "waiting";
+  d.textContent = "Waiting for a Bookly teammate to join. You can leave a message and they'll see it.";
+  add(d);
+}
 function applyLive(data) {
   const s = data.state || {};
   const handoff = s.handoff;
@@ -538,7 +657,9 @@ function applyLive(data) {
   } else if (handoff) {
     $("panel").querySelector(".who span").textContent = "A teammate is joining this chat";
   }
-  if (s.zip_challenge && !(s.postal_verified || []).includes(s.zip_challenge) && !s.postal_locked) zipForm(s.zip_challenge);
+  setWaiting(!!handoff && handoff.status !== "active");
+  // A person has the chat, so the ZIP box stays down even if a challenge was left in state.
+  if (!handoff && s.zip_challenge && !(s.postal_verified || []).includes(s.zip_challenge) && !s.postal_locked) zipForm(s.zip_challenge);
   else document.querySelectorAll(".zipbox").forEach((z) => z.remove());
   if (handoff) startPoll(); else stopPoll();
 }
@@ -550,11 +671,13 @@ function stopPoll() { clearInterval(pollTimer); pollTimer = null; }
 async function poll() {
   if (!chatId || busy) return;
   const r = await fetch(`/chat/${encodeURIComponent(chatId)}`, { headers: { "X-Demo-Passcode": passcode } }).catch(() => null);
-  if (!r || !r.ok) return;
+  // A send started while this request was in flight. It will draw the new turn itself.
+  if (!r || !r.ok || busy) return;
   const data = await r.json();
-  const fresh = data.history.slice(seen);
-  for (const t of fresh) renderItem(t);
-  seen = data.history.length;
+  const history = data.history || [];
+  if (history.length < renderedUpTo) return;
+  for (let i = renderedUpTo; i < history.length; i++) renderItem(i, history[i]);
+  renderedUpTo = history.length;
   applyLive(data);
 }
 function openChatBare() {

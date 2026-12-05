@@ -166,6 +166,7 @@ def _snapshot(chat: Chat) -> dict:
         "outcome": _outcome(state),
         "orders": _orders(chat),
         "totals": chat.totals,
+        "history_length": len(chat.history),
     }
 
 
