@@ -140,7 +140,7 @@ def _outcome(state) -> str:
     return "In progress"
 
 
-def _snapshot(chat: Chat) -> dict:
+def _snapshot(chat: Chat, with_orders: bool = True) -> dict:
     state = chat.agent.state
     return {
         "state": {
@@ -164,7 +164,7 @@ def _snapshot(chat: Chat) -> dict:
             "frustration_score": state.frustration_score,
         },
         "outcome": _outcome(state),
-        "orders": _orders(chat),
+        "orders": _orders(chat) if with_orders else [],
         "totals": chat.totals,
         "history_length": len(chat.history),
     }
@@ -339,12 +339,14 @@ def create_web_app(backend=None, llm_factory=None, passcode: str | None = None) 
             return {"ok": True, "history": chat.history, **_snapshot(chat)}
 
     @app.get("/chat/{chat_id}")
-    def chat_history(chat_id: str, x_demo_passcode: str | None = Header(default=None)):
-        """Everything so far in one chat, for opening a widget conversation in the console."""
+    def chat_history(chat_id: str, light: bool = False, x_demo_passcode: str | None = Header(default=None)):
+        """Everything so far in one chat, for opening a widget conversation in the console.
+        light=1 skips the order lookups: the storefront's handoff poll only needs history and state."""
         _check(x_demo_passcode)
         chat = _chat(chat_id)
         with chat.lock:
-            return {"chat_id": chat_id, "settings": chat.settings, "history": chat.history, **_snapshot(chat)}
+            snap = _snapshot(chat, with_orders=not light)
+            return {"chat_id": chat_id, "settings": chat.settings, "history": chat.history, **snap}
 
 
     @app.post("/reset-data")

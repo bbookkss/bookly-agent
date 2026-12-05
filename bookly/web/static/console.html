@@ -79,6 +79,7 @@ body.hood-off .hood { display: none; }
 .handoff[hidden] { display: none; }
 .handoff p { margin: 0; font-size: 12.5px; }
 .handoff form { display: flex; gap: 8px; }
+.handoff form[hidden] { display: none; }
 .handoff input, .handoff textarea { flex: 1; font: 13px/1.4 var(--f-body); padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); }
 .compose { border-top: 1px solid var(--line); padding: 10px; display: flex; gap: 8px; }
 .compose textarea { flex: 1; resize: none; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: 13.5px/1.4 var(--f-body); background: var(--panel); color: var(--fg); height: 40px; }
@@ -485,9 +486,13 @@ function showHandoff(handoff) {
 }
 function startPoll() { if (!pollTimer) pollTimer = setInterval(pollConsole, 2000); }
 function stopPoll() { clearInterval(pollTimer); pollTimer = null; }
+let polling = false;
 async function pollConsole() {
-  if (!chatId || busy) return;
-  const r = await fetch(`/chat/${encodeURIComponent(chatId)}`, { headers: { "X-Demo-Passcode": passcode } }).catch(() => null);
+  // One request at a time, so a slow server can't pile up polls and starve the browser's connections.
+  if (!chatId || busy || polling || document.hidden) return;
+  polling = true;
+  const r = await fetch(`/chat/${encodeURIComponent(chatId)}`, { headers: { "X-Demo-Passcode": passcode } }).catch(() => null)
+    .finally(() => { polling = false; });
   if (!r || !r.ok || busy) return;
   const data = await r.json();
   if ((data.history || []).length < seen) return;
