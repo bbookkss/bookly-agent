@@ -209,7 +209,7 @@ body.hood-open .hood { display: flex; }
 <footer>
   <div class="wrap">
     <span>© 2026 Bookly, a fictional bookstore built for a demo.</span>
-    <span><a href="/console">CX console</a> · <a href="/api/docs">Bookly API docs</a></span>
+    <span><a href="/api/docs">Bookly API docs</a></span>
   </div>
 </footer>
 <div class="toast" id="toast">This is a demo store, so checkout is turned off.</div>
@@ -243,7 +243,6 @@ body.hood-open .hood { display: flex; }
     <div class="menu" id="menu">
       <button id="new-convo">New conversation<small>Start over with a fresh chat</small></button>
       <button id="hood-link" type="button">See under the hood<small>This conversation, step by step</small></button>
-      <a id="cx-link" href="/console">Open in the CX console<small>Where a teammate joins this chat</small></a>
     </div>
   </div>
   <div class="msgs" id="msgs" aria-live="polite"></div>
@@ -332,7 +331,6 @@ async function start() {
   try {
     const data = await call("/chat");
     chatId = data.chat_id; saved.set("bookly-chat", chatId); renderedUpTo = 0;
-    $("cx-link").href = "/console?chat=" + encodeURIComponent(chatId);
     pinHood();
     bubble("a", md("Hi! I'm Bookly's assistant. I can track orders, start returns, apply promo codes and help with your account. What can I do for you?"));
     chips(["Where's my order?", "Return or refund", "Apply a promo code", "Reset my password"], send);
@@ -447,8 +445,7 @@ async function resume() {
     const r = await fetch(`/chat/${encodeURIComponent(id)}`, { headers: { "X-Demo-Passcode": passcode } }).catch(() => null);
     if (r && r.ok) {
       const data = await r.json(); chatId = id;
-      $("cx-link").href = "/console?chat=" + encodeURIComponent(chatId);
-      pinHood();
+        pinHood();
       bubble("a", md("Hi! I'm Bookly's assistant. What can I do for you?"));
       for (let i = 0; i < data.history.length; i++) renderItem(i, data.history[i]);
       renderedUpTo = data.history.length;

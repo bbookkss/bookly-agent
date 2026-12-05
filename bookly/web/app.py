@@ -185,6 +185,18 @@ def create_web_app(backend=None, llm_factory=None, passcode: str | None = None) 
         if passcode and not hmac.compare_digest(given or "", passcode):
             raise HTTPException(401, "Wrong or missing passcode.")
 
+    def _resolve(chat_id: str) -> str:
+        """'latest' means the newest chat waiting for or with a teammate, else the newest chat.
+        It lets a teammate open /console?chat=latest without the storefront linking to the console."""
+        if chat_id != "latest":
+            return chat_id
+        with lock:
+            ids = list(chats)
+            handed = [i for i in ids if chats[i].agent.state.handoff]
+        if not (handed or ids):
+            raise HTTPException(404, "No chats yet.")
+        return (handed or ids)[-1]
+
     def _chat(chat_id: str) -> Chat:
         with lock:
             chat = chats.get(chat_id)
@@ -385,6 +397,7 @@ def create_web_app(backend=None, llm_factory=None, passcode: str | None = None) 
         """Everything so far in one chat, for opening a widget conversation in the console.
         light=1 skips the order lookups: the storefront's handoff poll only needs history and state."""
         _check(x_demo_passcode)
+        chat_id = _resolve(chat_id)
         chat = _chat(chat_id)
         with chat.lock:
             snap = _snapshot(chat, with_orders=not light)
