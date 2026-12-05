@@ -303,7 +303,7 @@ async function send(text) {
     const data = await call(`/chat/${chatId}/message`, { text });
     typing.remove();
     showTurn(text, data);
-    seen += 1;
+    seen = data.history_length || seen + 1;
     if (data.state.proposals.some((p) => p.status === "pending")) quickReplies();
     renderSnapshot(data);
   } catch (e) { typing.remove(); if (e.message !== "passcode") bubble("a", md("Something went wrong: " + e.message)); }
@@ -488,8 +488,9 @@ function stopPoll() { clearInterval(pollTimer); pollTimer = null; }
 async function pollConsole() {
   if (!chatId || busy) return;
   const r = await fetch(`/chat/${encodeURIComponent(chatId)}`, { headers: { "X-Demo-Passcode": passcode } }).catch(() => null);
-  if (!r || !r.ok) return;
+  if (!r || !r.ok || busy) return;
   const data = await r.json();
+  if ((data.history || []).length < seen) return;
   for (const t of data.history.slice(seen)) renderHistoryItem(t);
   seen = data.history.length;
   renderSnapshot(data);

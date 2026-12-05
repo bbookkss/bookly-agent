@@ -33,16 +33,12 @@ from bookly.tools import TOOL_SCHEMAS, ToolContext, run_tool
 
 _CITE = re.compile(r"\(Source:\s*([^,)]+?)\s*,\s*([^)]+?)\s*\)")
 _ZIP = re.compile(r"\b(\d{5})(?:-\d{4})?\b")
+_ZIP_FOR = re.compile(r"shipping ZIP for (BK-\d+) is (\d{5})", re.IGNORECASE)
 _RECORD = re.compile(
     r"\b(email me|e-mail me|send me (a |an )?(copy|record|summary)|written record|"
     r"email (me )?(a )?(record|copy|summary)|email (me )?this)\b",
     re.IGNORECASE,
 )
-HOLDING = (
-    "A Bookly teammate has this chat and can see what we already covered, so you don't need to repeat it. "
-    "You can keep typing here."
-)
-
 # Models that accept the server-side refusal fallback. Others get the plain request.
 _FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2"}
 _FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -149,9 +145,11 @@ class Agent:
         self._append_user([{"type": "text", "text": text}])
         self._sources.append(text)
 
+        self._zip_line = None
         if self.state.bot_paused:
+            zip_result = self._maybe_zip(text, trace)
             sent = self._maybe_record(text, trace)
-            return self._paused(trace, done, sent)
+            return self._paused(trace, done, sent, zip_result)
 
         if any(p in text.lower() for p in policy.SETTINGS.frustration_phrases):
             self.state.frustration_score += 1
@@ -217,10 +215,14 @@ class Agent:
                     })
                 if self._needs_force(trace):
                     self._force_escalate(trace, text)
-                    reply = self._handoff_line()
+                    reply = self._with_zip(self._handoff_line())
                     self.messages.append({"role": "assistant", "content": [{"type": "text", "text": reply}]})
                     return done(reply)
-                self.messages.append({"role": "assistant", "content": response.content})
+                said = self._with_zip(said)
+                if self._zip_line:
+                    self.messages.append({"role": "assistant", "content": [{"type": "text", "text": said}]})
+                else:
+                    self.messages.append({"role": "assistant", "content": response.content})
                 return done(said)
             if revised:
                 # Already revised once and still unsupported: don't send numbers we can't back up.
@@ -244,22 +246,18 @@ class Agent:
         trace.append({"type": "error", "where": "loop", "error": "model call cap reached"})
         return done(REPLY_STUCK)
 
-    def _paused(self, trace: list[dict], done, record: dict | None = None) -> TurnResult:
+    def _paused(self, trace: list[dict], done, record: dict | None = None, zip_result: dict | None = None) -> TurnResult:
         """The model stays out once a handoff is waiting, and once a person has joined."""
         status = self.state.handoff.get("status")
-        record_line = ""
+        parts = []
+        if zip_result is not None:
+            parts.append(self._zip_reply(zip_result))
         if record and record.get("ok"):
-            record_line = " I sent a written record to the email on your account."
-        if status == "active":
-            reply = record_line.strip()
-            quiet = record_line.strip() or "(A teammate has this chat. Stay quiet.)"
-        elif not self.state.handoff.get("holding_sent"):
-            self.state.handoff["holding_sent"] = True
-            reply = HOLDING + record_line
-            quiet = reply
-        else:
-            reply = record_line.strip()
-            quiet = record_line.strip() or "(Still waiting for the teammate. Stay quiet.)"
+            parts.append("I sent a written record to the email on your account.")
+        reply = " ".join(parts)
+        # An assistant turn has to follow the customer's message. The widget shows a waiting
+        # line of its own, once, so this stays empty unless there is something new to say.
+        quiet = reply or "(A teammate has this chat. Stay quiet.)"
         self.messages.append({"role": "assistant", "content": [{"type": "text", "text": quiet}]})
         trace.append({
             "type": "handoff",
@@ -273,26 +271,60 @@ class Agent:
             "input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "model_calls": 0,
         })
 
+    def _zip_target(self, text: str) -> tuple[str, str] | None:
+        explicit = _ZIP_FOR.search(text or "")
+        if explicit:
+            return explicit.group(1), explicit.group(2)
+        found = _ZIP.search(text or "")
+        if not found:
+            return None
+        if self.state.zip_challenge:
+            return self.state.zip_challenge, found.group(1)
+        if (
+            re.fullmatch(r"\d{5}", (text or "").strip())
+            and self.state.selected_order_id
+            and self.state.selected_order_id not in self.state.postal_verified
+        ):
+            return self.state.selected_order_id, found.group(1)
+        return None
+
+    def _maybe_zip(self, text: str, trace: list[dict]) -> dict | None:
+        target = self._zip_target(text)
+        if not target:
+            return None
+        if self.state.postal_locked:
+            result = {"ok": False, "error": {"code": "POSTAL_LOCKED", "message": "Too many wrong ZIP codes."}}
+            self._zip_line = self._zip_reply(result)
+            return result
+        result = self._invoke(
+            "confirm_shipping_zip", {"order_id": target[0], "postal_code": target[1]}, trace
+        )
+        self._zip_line = self._zip_reply(result)
+        return result
+
+    def _zip_reply(self, result: dict) -> str:
+        if result.get("postal_confirmed"):
+            return "That ZIP matches the shipping address on this order."
+        code = (result.get("error") or {}).get("code")
+        if code == "POSTAL_LOCKED":
+            return "That ZIP doesn't match, and there are no tries left in this chat."
+        if code == "POSTAL_MISMATCH":
+            left = max(policy.SETTINGS.postal_attempts - self.state.failed_postal, 0)
+            noun = "try" if left == 1 else "tries"
+            return f"That ZIP doesn't match the one on the order. {left} {noun} left."
+        return "I couldn't check that ZIP."
+
+    def _with_zip(self, reply: str) -> str:
+        if not self._zip_line or self._zip_line in (reply or ""):
+            return reply
+        return f"{self._zip_line} {reply}".strip()
+
     def _automatic(self, text: str, trace: list[dict]) -> list[str]:
         """ZIP confirmation and the chat record are tools. Run them when the customer's message is the input."""
         notes = []
-        order_id = self.state.zip_challenge
-        if (
-            not order_id
-            and self.state.selected_order_id
-            and self.state.selected_order_id not in self.state.postal_verified
-            and re.fullmatch(r"\d{5}", text.strip())
-        ):
-            order_id = self.state.selected_order_id
-        if order_id and not self.state.postal_locked:
-            found = _ZIP.search(text)
-            if found:
-                result = self._invoke(
-                    "confirm_shipping_zip",
-                    {"order_id": order_id, "postal_code": found.group(1)},
-                    trace,
-                )
-                notes.append("Shipping ZIP check (run by code from the ZIP they typed): " + json.dumps(result))
+        zip_result = self._maybe_zip(text, trace)
+        if zip_result is not None:
+            notes.append("Shipping ZIP check (run by code from the ZIP they typed): " + json.dumps(zip_result))
         record = self._maybe_record(text, trace)
         if record is not None:
             notes.append("Conversation record (sent only to the email on the account): " + json.dumps(record))
