@@ -1,7 +1,7 @@
 """The agent loop, end to end, with a scripted fake Claude. Real tools, real guardrails, no API calls."""
 
 import anthropic
-import httpx2
+import httpx
 import pytest
 
 from bookly import agent as agent_mod
@@ -202,7 +202,7 @@ def test_refusal_gets_a_polite_reply_and_conversation_continues():
 
 
 def test_api_error_does_not_crash_and_conversation_continues():
-    err = anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
+    err = anthropic.APIConnectionError(request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"))
     a, _ = make_agent([err, F.text("Back now. How can I help?")])
     assert a.respond("hello").reply == agent_mod.REPLY_API_ERROR
     assert a.respond("hello?").reply.startswith("Back now")
