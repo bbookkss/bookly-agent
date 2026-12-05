@@ -1,10 +1,9 @@
-"""Grounding check: every order ID, reference number and dollar amount in a reply must have come from somewhere.
+"""Grounding check: every order ID, reference number, and dollar amount in a reply must have come from somewhere.
 
-"Somewhere" means a tool result, the knowledge base, or something the customer typed. A reply that
-mentions "$64.00" when every tool said "$60.00" gets sent back for one revision before the customer sees it.
+Somewhere means a tool result, the knowledge base, or something the customer typed. A reply that
+says "$64.00" when the tools said "$60.00" goes back for one rewrite before the customer sees it.
 
-This is a cheap, deterministic backstop for the highest-stakes kind of hallucination (wrong money, wrong
-order). It does not judge tone or general accuracy; that would need an LLM judge or human review.
+It checks IDs and money only. Tone and general accuracy would need a judge or a person.
 """
 
 from __future__ import annotations

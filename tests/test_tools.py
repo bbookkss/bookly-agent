@@ -247,7 +247,7 @@ def test_escalation_creates_ticket(ctx):
     assert ctx.state.escalations[0]["reason"] == "late shipment"
 
 
-# --- dispatch robustness ---------------------------------------------------
+# --- bad tool calls --------------------------------------------------------
 
 
 def test_unknown_tool_and_missing_args_do_not_raise(ctx):
@@ -260,7 +260,7 @@ def test_extra_args_from_model_are_dropped(ctx):
     assert r["ok"]
 
 
-# --- the new systems: email history, guests, tickets, tracking --------------------
+# --- email history, guests, tickets, tracking -----------------------------------
 
 
 def test_old_email_verifies_and_points_to_current_email(ctx):

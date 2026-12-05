@@ -1,10 +1,10 @@
-"""Breadth eval: ~40 scripted customer conversations against the real model, graded by code.
+"""Breadth eval: 39 scripted customer conversations against the real model, graded by code.
 
 Each scenario runs on its own fresh copy of the seed data (local backend), so they run in parallel
 and never touch Supabase. Checks look at what actually happened (tool calls, guardrail codes,
 records written), not just at the wording of replies.
 
-    uv run python scripts/eval_breadth.py               # everything (~$2, a few minutes)
+    uv run python scripts/eval_breadth.py               # everything (last run was $0.82)
     uv run python scripts/eval_breadth.py return_happy  # one scenario
 
 Writes docs/eval/breadth_results.json and prints a summary table.

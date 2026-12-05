@@ -1,9 +1,7 @@
-# Bookly API (draft for Ben to edit)
+# Bookly API
 
 The Bookly API stands in for Bookly's real systems. Five routers, one per system, each reading
-only its own schema. The agent never sees this API directly: its tools call it.
-
-**Edit freely.** Anything marked ❓ is a design choice I made that you might want to make differently.
+only its own schema. The agent never sees this API directly. Its tools call it.
 
 ## Conventions
 
@@ -21,9 +19,9 @@ only its own schema. The agent never sees this API directly: its tools call it.
 
 | Rule | Where | Why |
 |---|---|---|
-| An item can only be returned once; only processing orders can be cancelled | **API** (and the database) | These are facts about the data. Any app at Bookly must respect them, not just the agent. |
-| 30-day window, ebooks not returnable, "late" threshold | **Agent's policy layer** (`policy.py`) | Support policy the CX team tunes. ❓ In a real company the returns app might own the window too. |
-| Is this person who they say they are; did they confirm | **Agent's tools** | Only the conversation knows this. |
+| An item can only be returned once; only processing orders can be cancelled | API (and the database) | These are facts about the data. Any app at Bookly has to respect them, not just the agent. |
+| 30-day window, ebooks not returnable, "late" threshold | Agent's policy layer (`policy.py`) | Support policy the CX team tunes. A real returns app might own the window too. I kept it here so they can change the number without an engineer. |
+| Is this person who they say they are; did they confirm | Agent's tools | Only the conversation knows this. |
 
 ---
 
@@ -36,8 +34,8 @@ Find a customer by email. Matches current **or past** emails, ignoring case and 
       "status": "active", "matched_on": "previous_email" }
 404 CUSTOMER_NOT_FOUND
 ```
-❓ `matched_on` (`current_email` | `previous_email`) lets the agent tell Sam "I see you've updated
-your email to sam.rivera@…" instead of silently using the old one.
+`matched_on` is `current_email` or `previous_email`. That lets the agent tell Sam their
+email was updated (masked) instead of silently using the old one.
 
 ### `GET /accounts/customers/{customer_id}`
 ```json
@@ -113,7 +111,7 @@ The shipment for an order, with its tracking history.
                     "location": "Memphis, TN", "description": "Departed USPS regional facility" } ] }
 404 SHIPMENT_NOT_FOUND     (order hasn't shipped yet)
 ```
-❓ Events newest first, so "where is it right now" is `events[0]`.
+Events are newest first, so "where is it right now" is `events[0]`.
 
 ---
 
@@ -149,14 +147,16 @@ same RMA number.
 ```
 
 ### `POST /support/tickets`
-Hand-off to a human.
+Hand-off to a human. If that customer already has an open ticket on the same order, the summary
+is appended to it and the same ticket id comes back. A `high` priority on the new note raises
+the ticket to high. It never lowers one.
 ```json
 body { "customer_id": "CUS-002", "order_id": "BK-2002", "priority": "high",
        "subject": "Late shipment", "summary": "What the customer needs and what was done." }
-201 { "ticket_id": "ESC-1043", "status": "open" }
+201 { "ticket_id": "ESC-1043", "status": "open", "existing": false }
 ```
-❓ If the customer already has an open ticket on the same order, add to it instead of opening a
-second one? (I'd say yes: `200` with the existing ticket.)
+`existing` is true when it updated the open ticket instead of creating one. The status code is
+still 201.
 
 ### `POST /support/conversations`
 Log a finished conversation (transcript, trace, outcome) for review and the containment metric.

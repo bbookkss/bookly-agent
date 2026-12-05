@@ -1,10 +1,9 @@
 """Load the CX-owned markdown: knowledge docs (what the agent knows) and procedures (how it acts).
 
-Policy numbers in the docs are written as {{placeholders}} and filled from bookly/policy.toml, the
-same values the code enforces. So what the agent *says* and what code *does* can't drift apart.
+Policy numbers in the docs are written as {{placeholders}} and filled from bookly/policy.toml,
+the same values the code enforces. What the agent says and what code does stay on the same numbers.
 
-load_knowledge() is the one seam for retrieval. Today it returns every doc (full context). The
-retrieval experiment swaps in keyword or vector search behind the same function.
+load_knowledge() returns every doc today. If retrieval gets added later, it goes behind this function.
 """
 
 from __future__ import annotations

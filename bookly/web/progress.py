@@ -1,8 +1,7 @@
 """One-line status labels for the chat widget while the agent works.
 
-Labels come from code, not a model: when Claude asks for a tool, code already knows exactly what is
-about to happen, so describing it is instant, free, and can't be wrong. While Claude itself is
-thinking there's nothing concrete to report, so the widget shows a light bookstore phrase instead.
+The line comes from the tool Claude just asked for, so it doesn't need another model call.
+While Claude is thinking, the widget shows a short bookstore line instead.
 """
 
 from __future__ import annotations
