@@ -353,7 +353,7 @@ async function send(text) {
     const tool = (name) => data.trace.filter((e) => e.type === "tool_call" && e.name === name && e.ok).pop();
     const proposal = tool("propose_action"), done = tool("confirm_action");
     if (proposal) {
-      const amt = (proposal.result.summary.match(/\$[\d,]+\.\d\d/) || [""])[0];
+      const amt = (proposal.result.summary.match(/\$[\d,]+\.\d\d/g) || [""]).pop(); // the money back is the last amount ("15% off $45.00 ... $6.75 back")
       const card = document.createElement("div"); card.className = "card";
       card.innerHTML = `<span class="k">Please review</span>${amt ? `<span class="amt">${esc(amt)}</span>` : ""}<p>${esc(proposal.result.summary)}</p>`;
       add(card);

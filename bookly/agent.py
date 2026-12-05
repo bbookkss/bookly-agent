@@ -413,16 +413,19 @@ class Agent:
         pending = {r["id"] for r in self.state.pending_rules}
         fresh = []
         for hit in hits:
-            if hit.id not in known:
-                found = self._ticket_found(trace) if hit.id in ("broken_promise", "repeat_contact") else hit.found
-                self.state.fired_rules.append({
-                    "id": hit.id, "why": hit.why, "sub": hit.sub, "found": found,
-                    "opened_on": hit.opened_on, "turn": self.state.turn,
-                })
-                trace.append({
-                    "type": "escalation_rule", "id": hit.id, "why": hit.why, "sub": hit.sub, "found": found,
-                })
-                fresh.append(hit)
+            # A rule joins the pending list only when it first fires. The text is re-checked after every
+            # tool call, so re-adding here would undo a tool that resolved it (an emailed address link).
+            if hit.id in known:
+                continue
+            found = self._ticket_found(trace) if hit.id in ("broken_promise", "repeat_contact") else hit.found
+            self.state.fired_rules.append({
+                "id": hit.id, "why": hit.why, "sub": hit.sub, "found": found,
+                "opened_on": hit.opened_on, "turn": self.state.turn,
+            })
+            trace.append({
+                "type": "escalation_rule", "id": hit.id, "why": hit.why, "sub": hit.sub, "found": found,
+            })
+            fresh.append(hit)
             if hit.id not in pending and not self.state.handoff:
                 self.state.pending_rules.append({"id": hit.id, "why": hit.why})
                 pending.add(hit.id)
