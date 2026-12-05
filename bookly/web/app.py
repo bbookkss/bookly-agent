@@ -15,11 +15,14 @@ import hmac
 import json
 import queue
 import os
+import re
 import secrets
 import threading
 from collections import OrderedDict
 from dataclasses import asdict
 from pathlib import Path
+
+DOCS = Path(__file__).resolve().parents[2] / "docs"
 
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
@@ -37,6 +40,14 @@ MAX_CHATS = 200  # oldest chats are dropped beyond this
 
 
 class Message(BaseModel):
+    text: str
+
+
+class Join(BaseModel):
+    name: str
+
+
+class HumanReply(BaseModel):
     text: str
 
 
@@ -68,6 +79,10 @@ def _settings() -> dict:
         "cancel_refund_timeline": s.cancel_refund_timeline,
         "promotion": f"{s.promo_code}: {s.promo_percent_off}% off, orders {s.promo_starts_on:%b} {s.promo_starts_on.day} to "
                      f"{s.promo_ends_on:%b} {s.promo_ends_on.day}, min {policy.money(s.promo_minimum_order_cents).removesuffix('.00')}",
+        "support_email": s.support_email,
+        "follow_up_sla_business_days": s.follow_up_sla_business_days,
+        "verify_attempts": s.verify_attempts,
+        "postal_attempts": s.postal_attempts,
     }
 
 
@@ -114,6 +129,8 @@ def _orders(chat: Chat) -> list[dict]:
 
 
 def _outcome(state) -> str:
+    if state.handoff and state.handoff.get("status") == "active":
+        return "With a teammate"
     if state.escalations:
         return "Handed off"
     if any(p.status == "pending" for p in state.proposals.values()):
@@ -139,6 +156,12 @@ def _snapshot(chat: Chat) -> dict:
             "completed_actions": state.completed_actions,
             "escalations": state.escalations,
             "outbox": state.outbox,
+            "fired_rules": state.fired_rules,
+            "handoff": state.handoff,
+            "zip_challenge": state.zip_challenge,
+            "postal_verified": state.postal_verified,
+            "postal_locked": state.postal_locked,
+            "frustration_score": state.frustration_score,
         },
         "outcome": _outcome(state),
         "orders": _orders(chat),
@@ -179,6 +202,16 @@ def create_web_app(backend=None, llm_factory=None, passcode: str | None = None) 
     def console():
         """The same agent with everything visible: tool calls, API requests, guardrails, state."""
         return FileResponse(STATIC / "console.html")
+
+    @app.get("/docs/{name}")
+    def doc(name: str):
+        """The design notes, so the storefront panel can link to them."""
+        if not re.fullmatch(r"[A-Za-z0-9_-]+\.md", name):
+            raise HTTPException(404, "No such note.")
+        path = DOCS / name
+        if not path.is_file():
+            raise HTTPException(404, "No such note.")
+        return FileResponse(path, media_type="text/plain; charset=utf-8")
 
 
     @app.get("/config")
@@ -240,7 +273,13 @@ def create_web_app(backend=None, llm_factory=None, passcode: str | None = None) 
 
         def work() -> None:
             with chat.lock:
-                chat.agent.on_event = lambda e: (lbl := progress.label(e)) and events.put({"type": "status", "label": lbl})
+                def on_event(e: dict) -> None:
+                    events.put({"type": "trace", "event": e})
+                    label = progress.label(e)
+                    if label:
+                        events.put({"type": "status", "label": label})
+
+                chat.agent.on_event = on_event
                 try:
                     result = chat.agent.respond(body.text)
                     for k in chat.totals:
@@ -263,6 +302,40 @@ def create_web_app(backend=None, llm_factory=None, passcode: str | None = None) 
                     return
 
         return StreamingResponse(stream(), media_type="application/x-ndjson")
+
+    @app.post("/chat/{chat_id}/join")
+    def join(chat_id: str, body: Join, x_demo_passcode: str | None = Header(default=None)):
+        """A CX person takes the chat the agent handed off. They join the same conversation."""
+        _check(x_demo_passcode)
+        chat = _chat(chat_id)
+        name = body.name.strip() or "Bookly support"
+        with chat.lock:
+            handoff = chat.agent.state.handoff
+            if not handoff or handoff.get("status") not in ("waiting", "active"):
+                raise HTTPException(409, "This chat hasn't been handed off.")
+            handoff["status"] = "active"
+            handoff["agent_name"] = name
+            line = f"{name} from Bookly joined the chat"
+            chat.history.append({"kind": "join", "text": line, "agent_name": name})
+            return {"ok": True, "history": chat.history, **_snapshot(chat)}
+
+    @app.post("/chat/{chat_id}/human-reply")
+    def human_reply(chat_id: str, body: HumanReply, x_demo_passcode: str | None = Header(default=None)):
+        """A reply from the person who joined. The assistant stays quiet while they have the chat."""
+        _check(x_demo_passcode)
+        chat = _chat(chat_id)
+        text = body.text.strip()
+        if not text:
+            raise HTTPException(422, "Write a reply.")
+        with chat.lock:
+            if not chat.agent.state.human_has_chat:
+                raise HTTPException(409, "Join the chat first.")
+            chat.history.append({
+                "kind": "human",
+                "text": text,
+                "agent_name": chat.agent.state.handoff.get("agent_name"),
+            })
+            return {"ok": True, "history": chat.history, **_snapshot(chat)}
 
     @app.get("/chat/{chat_id}")
     def chat_history(chat_id: str, x_demo_passcode: str | None = Header(default=None)):

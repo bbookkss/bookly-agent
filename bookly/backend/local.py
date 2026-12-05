@@ -150,6 +150,13 @@ class LocalBackend:
         events.sort(key=lambda e: e["occurred_at"], reverse=True)
         return {**{k: v for k, v in s.items() if k != "order_id"}, "events": events}
 
+    def confirm_postal(self, order_id: str, postal_code: str) -> dict:
+        row = next((d for d in self.d["shipping"]["destinations"] if d["order_id"] == order_id), None)
+        if row is None:
+            raise not_found("DESTINATION_NOT_FOUND", f"No shipping ZIP on file for {order_id}.")
+        digits = "".join(ch for ch in (postal_code or "") if ch.isdigit())
+        return {"match": len(digits) >= 5 and digits[:5] == row["postal_code"]}
+
     # --- returns --------------------------------------------------------
 
     def list_returns(self, order_id: str) -> list[dict]:
@@ -160,6 +167,24 @@ class LocalBackend:
                                 if i["return_id"] == r["return_id"]), key=lambda i: i["sku"])
                 out.append({k: r[k] for k in ("return_id", "status", "reason", "created_at", "received_at")} | {"items": items})
         return sorted(out, key=lambda r: r["return_id"])
+
+    def get_return(self, return_id: str) -> dict | None:
+        r = next((r for r in self.d["returns"]["returns"] if r["return_id"] == return_id), None)
+        if r is None:
+            return None
+        items = sorted(
+            ({"sku": i["sku"], "qty": i["qty"]} for i in self.d["returns"]["return_items"] if i["return_id"] == return_id),
+            key=lambda i: i["sku"],
+        )
+        return {
+            "return_id": r["return_id"],
+            "order_id": r["order_id"],
+            "status": r["status"],
+            "reason": r["reason"],
+            "created_at": r["created_at"],
+            "received_at": r["received_at"],
+            "items": items,
+        }
 
     def create_return(self, order_id: str, skus: list[str], reason: str) -> dict:
         o = self._order(order_id)
@@ -191,9 +216,9 @@ class LocalBackend:
         return [_ticket(t) for t in sorted(rows, key=lambda t: t["created_at"], reverse=True)]
 
     def create_ticket(self, customer_id: str | None, order_id: str | None, priority: str,
-                      subject: str, summary: str) -> dict:
+                      subject: str, summary: str, status: str = "open") -> dict:
         tickets = self.d["support"]["tickets"]
-        if customer_id and order_id:
+        if customer_id and order_id and status != "closed":
             for t in tickets:
                 if t["customer_id"] == customer_id and t["order_id"] == order_id and t["status"] == "open":
                     t["summary"] += f"\n[{config.today().isoformat()}] {summary}"
@@ -203,10 +228,11 @@ class LocalBackend:
         ticket_id = f"ESC-{max(int(t['ticket_id'].split('-')[1]) for t in tickets) + 1 if tickets else 1001}"
         tickets.append({
             "ticket_id": ticket_id, "customer_id": customer_id, "order_id": order_id, "channel": "agent_handoff",
-            "status": "open", "priority": priority, "created_at": config.today().isoformat(),
+            "status": status if status in ("open", "closed") else "open",
+            "priority": priority, "created_at": config.today().isoformat(),
             "subject": subject, "summary": summary,
         })
-        return {"ticket_id": ticket_id, "status": "open", "existing": False}
+        return {"ticket_id": ticket_id, "status": tickets[-1]["status"], "existing": False}
 
     def log_conversation(self, customer_id: str | None, outcome: str | None,
                          transcript: list, trace: list) -> dict:

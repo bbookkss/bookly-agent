@@ -136,6 +136,14 @@ class Shipment(BaseModel):
     events: list[TrackingEvent] = Field(description="Newest first")
 
 
+class PostalConfirm(BaseModel):
+    postal_code: str = Field(examples=["80302"])
+
+
+class PostalResult(BaseModel):
+    match: bool
+
+
 # --- returns ----------------------------------------------------------------
 
 
@@ -155,6 +163,10 @@ class Return(BaseModel):
 
 class ReturnList(BaseModel):
     returns: list[Return]
+
+
+class ReturnDetail(Return):
+    order_id: str
 
 
 class ReturnRequest(BaseModel):
@@ -193,6 +205,8 @@ class TicketRequest(BaseModel):
     priority: Literal["low", "normal", "high"] = "normal"
     subject: str
     summary: str
+    # A conversation record with no open issue is stored closed, so it doesn't look like a missed follow-up.
+    status: Literal["open", "closed"] = "open"
 
 
 class TicketCreated(BaseModel):

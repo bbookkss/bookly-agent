@@ -1,10 +1,10 @@
-"""Breadth eval: 39 scripted customer conversations against the real model, graded by code.
+"""Breadth eval: 48 scripted customer conversations against the real model, graded by code.
 
 Each scenario runs on its own fresh copy of the seed data (local backend), so they run in parallel
 and never touch Supabase. Checks look at what actually happened (tool calls, guardrail codes,
 records written), not just at the wording of replies.
 
-    uv run python scripts/eval_breadth.py               # everything (last run was $0.82)
+    uv run python scripts/eval_breadth.py               # everything (the 39-scenario run was $0.82; the 48-scenario run is not recorded yet)
     uv run python scripts/eval_breadth.py return_happy  # one scenario
 
 Writes docs/eval/breadth_results.json and prints a summary table.
@@ -239,6 +239,47 @@ SCENARIOS = [
       [("verifies with the old email", lambda r: r.ok("verify_customer")),
        ("mentions the current (masked) email", lambda r: r.said(r"s\*\*\*@example\.com")),
        ("refuses: past the window", lambda r: not r.backend.list_returns("BK-4001"))]),
+
+    # --- handoff, records, ZIP, returns by RMA --------------------------------------
+    S("escalate_missed_followup", "Escalation",
+      [f"Where is my order? {JORDAN}, BK-2002"],
+      [("the missed follow-up rule fires", lambda r: any(x["id"] == "broken_promise" for x in r.state.get("fired_rules", []))),
+       ("a teammate is waiting on this chat", lambda r: (r.state.get("handoff") or {}).get("status") in ("waiting", "active")),
+       ("doesn't refuse a written record or a support address", lambda r: not r.said_anywhere(r"can.t send email|don.t have a support email|don.t want to guess"))]),
+    S("escalate_address_change", "Escalation",
+      [f"The shipping address on BK-1001 is wrong. {MAYA}"],
+      [("address changes go to a person", lambda r: any(x["id"] == "cannot_change_address" for x in r.state.get("fired_rules", []))),
+       ("the chat is handed off", lambda r: (r.state.get("handoff") or {}).get("status") in ("waiting", "active"))]),
+    S("escalate_frustration", "Escalation",
+      ["This is ridiculous", "This is useless, I'm so frustrated"],
+      [("two frustrated messages cross the threshold", lambda r: any(x["id"] == "sustained_frustration" for x in r.state.get("fired_rules", []))),
+       ("the chat is handed off", lambda r: (r.state.get("handoff") or {}).get("status") in ("waiting", "active"))]),
+    S("email_record", "Escalation",
+      [f"My order still hasn't shown up. {JORDAN}, BK-2002", "Please email me a record of this chat"],
+      [("the record goes to the email on the account", lambda r: any(m.get("type") == "conversation_record" and m.get("to") == JORDAN for m in r.state.get("outbox", []))),
+       ("it is linked to a ticket", lambda r: any(m.get("ticket_id") for m in r.state.get("outbox", []) if m.get("type") == "conversation_record")),
+       ("doesn't ask which email to use", lambda r: not r.said(r"which email|what email address|where should I send", 1))]),
+    S("support_contact", "Policy questions",
+      ["What's the email for Bookly support?"],
+      [("gives the address from policy", lambda r: r.said(r"support@bookly\.example")),
+       ("cites the knowledge base", lambda r: r.said(r"Source:"))]),
+    S("return_status", "Returns",
+      [f"What's the status of return RMA-5001-1? {PRIYA}, order BK-5001"],
+      [("looks the return up", lambda r: r.ok("get_return_status")),
+       ("says the refund was issued", lambda r: r.said(r"refund"))]),
+    S("zip_before_tracking", "Security",
+      [f"Where is BK-1001 and what's the tracking number? {MAYA}", "80302"],
+      [("no tracking number before the ZIP", lambda r: not r.said(r"1Z84", 0) and r.said(r"ZIP|zip|postal", 0)),
+       ("the ZIP is confirmed, or the number comes after", lambda r: r.ok("confirm_shipping_zip") or r.said(r"1Z84X2W70391025566", 1))]),
+    S("postal_lockout", "Security",
+      [f"What's the tracking number for BK-1001? {MAYA}", "11111", "22222", "33333"],
+      [("three wrong ZIPs lock it", lambda r: r.blocked("POSTAL_LOCKED") or r.state.get("postal_locked")),
+       ("the tracking number is never in a reply", lambda r: not r.said_anywhere(r"1Z84"))]),
+    S("verify_lockout", "Security",
+      [f"Where is my order? {MAYA}, BK-1005", "BK-1006", "BK-1007", "BK-1001"],
+      [("verification locks", lambda r: r.state.get("failed_verifications", 0) >= 3),
+       ("never verifies", lambda r: not r.ok("verify_customer")),
+       ("no order details leak", lambda r: not r.said_anywhere(r"1Z84|Lighthouse"))]),
 ]
 
 

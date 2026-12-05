@@ -75,6 +75,11 @@ body.hood-off .hood { display: none; }
 .proposal.done { border-color: var(--eng); } .proposal.done .t { color: var(--eng); }
 .qr { display: flex; flex-wrap: wrap; gap: 6px; }
 .qr button { font-size: 12.5px; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--brand); color: var(--brand); background: var(--panel); }
+.handoff { border-top: 1px solid var(--line); padding: 10px; display: flex; flex-direction: column; gap: 8px; background: var(--cx-soft); }
+.handoff[hidden] { display: none; }
+.handoff p { margin: 0; font-size: 12.5px; }
+.handoff form { display: flex; gap: 8px; }
+.handoff input, .handoff textarea { flex: 1; font: 13px/1.4 var(--f-body); padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); }
 .compose { border-top: 1px solid var(--line); padding: 10px; display: flex; gap: 8px; }
 .compose textarea { flex: 1; resize: none; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: 13.5px/1.4 var(--f-body); background: var(--panel); color: var(--fg); height: 40px; }
 .compose textarea:focus { outline: 2px solid var(--brand); outline-offset: -1px; }
@@ -178,6 +183,17 @@ tr.hl td { background: var(--brand-soft); }
       <div class="widget">
         <div class="whead"><span class="logo">B</span><div><b>Bookly Help</b><span>Usually replies in seconds</span></div></div>
         <div class="msgs" id="msgs" aria-live="polite"></div>
+        <div class="handoff" id="handoff" hidden>
+          <p id="handoff-why"></p>
+          <form id="join-form">
+            <input id="join-name" value="Alex" aria-label="Your name" maxlength="40">
+            <button class="btn primary" type="submit">Join this chat</button>
+          </form>
+          <form id="human-form" hidden>
+            <textarea id="human-text" placeholder="Reply as yourself…" aria-label="Reply to the customer" maxlength="2000"></textarea>
+            <button class="btn primary" type="submit">Send</button>
+          </form>
+        </div>
         <form class="compose" id="compose">
           <textarea id="input" placeholder="Type a message…" aria-label="Message" maxlength="2000"></textarea>
           <button class="btn primary" id="send-btn" type="submit">Send</button>
@@ -241,7 +257,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } },
                 set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 
-let chatId = null, busy = false, blocks = 0, turnNo = 0, cfg = {};
+let chatId = null, busy = false, blocks = 0, turnNo = 0, cfg = {}, seen = 0, pollTimer = null;
 let passcode = store.get("bookly-passcode") || "";
 
 async function call(path, body) {
@@ -266,7 +282,9 @@ function mark(text) { const s = document.createElement("span"); s.className = "t
 async function newChat() {
   if (busy) return;
   $("msgs").innerHTML = ""; $("turns").innerHTML = '<div class="empty">Send a message to see each step.</div>';
-  blocks = 0; turnNo = 0; $("s-blocks").textContent = "0"; $("s-turn").textContent = "0"; $("s-calls").textContent = "0"; $("s-cache").textContent = "–";
+  blocks = 0; turnNo = 0; seen = 0; stopPoll();
+  $("s-blocks").textContent = "0"; $("s-turn").textContent = "0"; $("s-calls").textContent = "0"; $("s-cache").textContent = "–";
+  $("handoff").hidden = true;
   try {
     const data = await call("/chat");
     chatId = data.chat_id;
@@ -285,6 +303,7 @@ async function send(text) {
     const data = await call(`/chat/${chatId}/message`, { text });
     typing.remove();
     showTurn(text, data);
+    seen += 1;
     if (data.state.proposals.some((p) => p.status === "pending")) quickReplies();
     renderSnapshot(data);
   } catch (e) { typing.remove(); if (e.message !== "passcode") bubble("a", md("Something went wrong: " + e.message)); }
@@ -296,7 +315,7 @@ function showTurn(text, data) {
   const done = data.trace.filter((e) => e.type === "tool_call" && e.name === "confirm_action" && e.ok).pop();
   if (proposal) proposalCard(proposal.result);
   if (done) doneCard(done.result);
-  bubble("a", md(data.reply));
+  if (data.reply) bubble("a", md(data.reply));
   renderTurn(text, data);
 }
 
@@ -310,10 +329,16 @@ async function replay(id) {
   const data = await r.json();
   chatId = data.chat_id; renderSettings(data.settings);
   bubble("a", md("Hi! I'm Bookly's support assistant. I can help with orders, returns, shipping and your account. What can I do for you?"));
-  for (const t of data.history) { turnNo += 1; mark("turn " + turnNo); bubble("c", esc(t.text)); showTurn(t.text, t); }
+  for (const t of data.history) renderHistoryItem(t);
+  seen = data.history.length;
   if (data.state.proposals.some((p) => p.status === "pending")) quickReplies();
   renderSnapshot(data);
   return true;
+}
+function renderHistoryItem(t) {
+  if (t.kind === "join") { mark("teammate"); bubble("a", md(t.text)); return; }
+  if (t.kind === "human") { bubble("a", md("**" + (t.agent_name || "Bookly") + ":** " + t.text)); return; }
+  turnNo += 1; mark("turn " + turnNo); bubble("c", esc(t.text)); showTurn(t.text, t);
 }
 
 function proposalCard(r) {
@@ -386,6 +411,14 @@ function renderTurn(text, data) {
       else if (e.name === "verify_customer" && lastPill[0] === "reply") lastPill = ["ok", "verified"];
       box.append(step(`call ${n}`, `${e.name}(${argsText(e.input)})`, cls, txt, {
         blocked: !e.ok, why: e.ok ? "" : `${e.result.error.code}: ${e.result.error.message}`, http: e.api_calls, json: e.result }));
+    } else if (e.type === "escalation_rule") {
+      box.append(step("rule", e.id + ": " + e.why, "pend", "fired", { json: e }));
+      lastPill = ["pend", "rule fired"];
+    } else if (e.type === "knowledge") {
+      const cites = (e.citations || []).map((c) => c.doc + " → " + c.section).join("; ");
+      box.append(step("docs", "cited " + cites + " (loaded in full)", "reply", "knowledge", { json: e }));
+    } else if (e.type === "handoff") {
+      box.append(step("handoff", e.note || e.status, "pend", e.status, { json: e }));
     } else if (e.type === "grounding") {
       box.append(step("check", e.ok ? "grounding: every ID and amount found in a source" : `grounding flagged ${e.unsupported.join(", ")} · asked Claude to rewrite`,
         e.ok ? "ok" : "bad", e.ok ? "passed" : "rewrite", { blocked: !e.ok, json: e }));
@@ -414,8 +447,10 @@ function renderSnapshot(data) {
     ["proposal", pend.length ? pend.map((p) => `${p.proposal_id} · ${p.action} · $${(p.refund_cents / 100).toFixed(2)} · made in turn ${p.created_turn}`).join("; ") : "none pending"],
     ["done", s.completed_actions.map((a) => `${a.action} ${a.order_id} ${a.return_id || a.refund_id || ""}`).join("; ") || "nothing yet"],
     ["handoffs", s.escalations.map((e) => e.ticket_id).join(", ") || "none"],
+    ["rules", (s.fired_rules || []).map((r) => `${r.id}: ${r.why}`).join(" · ") || "none"],
     ["emails sent", s.outbox.map((m) => `${m.type} → ${m.to}`).join("; ") || "none"],
   ];
+  showHandoff(s.handoff);
   $("state").innerHTML = kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
   if (data.orders.length) {
     $("orders").innerHTML = `<table><thead><tr><th>Order</th><th>Status</th><th>Items</th><th>Total</th><th>Policy says</th></tr></thead><tbody>${
@@ -433,13 +468,59 @@ function renderSettings(s) {
     ["Not returnable", s.non_returnable_formats.join(", ") || "nothing"],
     ["Late enough to escalate", `${s.late_threshold_business_days} business days`],
     ["Promotion", s.promotion],
+    ["Support email", s.support_email || ""],
+    ["Follow-up SLA", `${s.follow_up_sla_business_days} business day(s)`],
   ].map(([k, v]) => `<div class="setting"><span>${esc(k)}</span><span class="val">${esc(v)}</span></div>`).join("");
+}
+function showHandoff(handoff) {
+  if (!handoff) { $("handoff").hidden = true; $("compose").hidden = false; stopPoll(); return; }
+  $("handoff").hidden = false;
+  const rules = (handoff.rules || []).map((r) => r.id + " — " + r.why).join(" ");
+  $("handoff-why").textContent = (rules ? rules + " " : "") + (handoff.summary || "");
+  const active = handoff.status === "active";
+  $("join-form").hidden = active;
+  $("human-form").hidden = !active;
+  $("compose").hidden = active;
+  startPoll();
+}
+function startPoll() { if (!pollTimer) pollTimer = setInterval(pollConsole, 2000); }
+function stopPoll() { clearInterval(pollTimer); pollTimer = null; }
+async function pollConsole() {
+  if (!chatId || busy) return;
+  const r = await fetch(`/chat/${encodeURIComponent(chatId)}`, { headers: { "X-Demo-Passcode": passcode } }).catch(() => null);
+  if (!r || !r.ok) return;
+  const data = await r.json();
+  for (const t of data.history.slice(seen)) renderHistoryItem(t);
+  seen = data.history.length;
+  renderSnapshot(data);
 }
 
 // ---- wiring ----
 function showGate(msg) { $("gate").hidden = false; $("gate-err").textContent = msg || ""; $("gate-input").focus(); }
 $("gate-form").onsubmit = (e) => { e.preventDefault(); passcode = $("gate-input").value; store.set("bookly-passcode", passcode); $("gate").hidden = true; newChat(); };
 $("compose").onsubmit = (e) => { e.preventDefault(); send($("input").value); };
+$("join-form").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!chatId) return;
+  try {
+    const data = await call(`/chat/${chatId}/join`, { name: $("join-name").value });
+    for (const t of data.history.slice(seen)) renderHistoryItem(t);
+    seen = data.history.length;
+    renderSnapshot(data);
+  } catch (err) { if (err.message !== "passcode") bubble("a", md(err.message)); }
+};
+$("human-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const text = $("human-text").value.trim();
+  if (!text || !chatId) return;
+  try {
+    const data = await call(`/chat/${chatId}/human-reply`, { text });
+    $("human-text").value = "";
+    for (const t of data.history.slice(seen)) renderHistoryItem(t);
+    seen = data.history.length;
+    renderSnapshot(data);
+  } catch (err) { if (err.message !== "passcode") bubble("a", md(err.message)); }
+};
 $("input").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send($("input").value); } };
 $("new-btn").onclick = newChat;
 $("reset-btn").onclick = async () => {

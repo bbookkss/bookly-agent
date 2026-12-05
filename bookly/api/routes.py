@@ -91,6 +91,12 @@ def get_shipment(order_id: str, request: Request):
     return s
 
 
+@shipping.post("/orders/{order_id}/confirm-postal", response_model=m.PostalResult)
+def confirm_postal(order_id: str, body: m.PostalConfirm, request: Request):
+    """True when the ZIP matches the one on the shipment. The stored ZIP is not returned."""
+    return db(request).confirm_postal(order_id, body.postal_code)
+
+
 # --- returns ----------------------------------------------------------------
 
 returns = APIRouter(prefix="/returns", tags=["returns"], responses=ERRORS)
@@ -99,6 +105,15 @@ returns = APIRouter(prefix="/returns", tags=["returns"], responses=ERRORS)
 @returns.get("", response_model=m.ReturnList)
 def list_returns(order_id: str, request: Request):
     return {"returns": db(request).list_returns(order_id)}
+
+
+@returns.get("/{return_id}", response_model=m.ReturnDetail)
+def get_return(return_id: str, request: Request):
+    """One return by RMA number, including which order it belongs to."""
+    row = db(request).get_return(return_id)
+    if row is None:
+        raise not_found("RETURN_NOT_FOUND", f"No return {return_id}.")
+    return row
 
 
 @returns.post("", response_model=m.ReturnCreated, status_code=201)
@@ -120,7 +135,9 @@ def list_tickets(customer_id: str, request: Request):
 @support.post("/tickets", response_model=m.TicketCreated, status_code=201)
 def create_ticket(body: m.TicketRequest, request: Request):
     """Hand off to a human. Adds to an open ticket on the same order instead of opening a second."""
-    return db(request).create_ticket(body.customer_id, body.order_id, body.priority, body.subject, body.summary)
+    return db(request).create_ticket(
+        body.customer_id, body.order_id, body.priority, body.subject, body.summary, body.status
+    )
 
 
 @support.post("/conversations", response_model=m.ConversationLogged, status_code=201)

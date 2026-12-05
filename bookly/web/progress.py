@@ -34,6 +34,9 @@ LABELS = {
     "confirm_action": lambda a: "Processing that now…",
     "send_password_reset": lambda a: "Sending a reset link…",
     "escalate_to_human": lambda a: "Bringing in our support team…",
+    "confirm_shipping_zip": lambda a: "Checking that ZIP…",
+    "get_return_status": lambda a: "Checking the return…",
+    "send_conversation_record": lambda a: "Emailing you a copy…",
 }
 
 

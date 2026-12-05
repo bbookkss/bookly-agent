@@ -8,9 +8,6 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 
-MAX_VERIFY_ATTEMPTS = 3
-
-
 @dataclass
 class Proposal:
     proposal_id: str
@@ -33,6 +30,19 @@ class ConversationState:
     verified_guest_order: str | None = None  # guest checkout: the one order they proved
     failed_verifications: int = 0
     selected_order_id: str | None = None
+    # Order ids whose shipping ZIP the customer confirmed in this chat.
+    postal_verified: list[str] = field(default_factory=list)
+    failed_postal: int = 0
+    postal_locked: bool = False
+    # Set while a tool is hiding a tracking number. The widget shows a ZIP box for this order.
+    zip_challenge: str | None = None
+    # Open tickets from the last successful verify. Code reads these for escalation rules.
+    open_tickets: list[dict] = field(default_factory=list)
+    frustration_score: int = 0
+    fired_rules: list[dict] = field(default_factory=list)
+    pending_rules: list[dict] = field(default_factory=list)
+    # Live handoff. status is "waiting" until a person joins, then "active".
+    handoff: dict | None = None
     # order_id -> sku -> eligibility result dict (as returned to the model)
     eligibility: dict[str, dict[str, dict]] = field(default_factory=dict)
     # order_id -> promotion check result (as returned to the model), plus the code checked
@@ -55,7 +65,18 @@ class ConversationState:
 
     @property
     def verification_locked(self) -> bool:
-        return not self.is_verified and self.failed_verifications >= MAX_VERIFY_ATTEMPTS
+        from bookly import policy
+
+        return not self.is_verified and self.failed_verifications >= policy.SETTINGS.verify_attempts
+
+    @property
+    def human_has_chat(self) -> bool:
+        return bool(self.handoff and self.handoff.get("status") == "active")
+
+    @property
+    def bot_paused(self) -> bool:
+        """Once a handoff is waiting or a person has joined, the model stays quiet."""
+        return bool(self.handoff and self.handoff.get("status") in ("waiting", "active"))
 
     def next_id(self, prefix: str) -> str:
         n = self._counters.get(prefix, 0) + 1

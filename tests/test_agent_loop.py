@@ -8,7 +8,7 @@ from bookly import agent as agent_mod
 from bookly import limits
 from bookly.agent import Agent
 from tests import fake_llm as F
-from tests.conftest import MAYA, TODAY, Orders
+from tests.conftest import JORDAN, MAYA, TODAY, Orders
 
 
 def make_agent(script, **kw) -> tuple[Agent, F.FakeLLM]:
@@ -239,6 +239,52 @@ def test_trace_records_the_turn():
     r = a.respond("reset my password, maya.chen@example.com")
     assert [e["type"] for e in r.trace] == ["turn", "model_call", "tool_call", "model_call", "grounding", "reply"]
     assert r.usage["cache_read"] == 1800
+
+
+def test_missed_followup_is_escalated_even_if_the_model_only_promises_an_email():
+    a, llm = make_agent([
+        F.tools(("verify_customer", {"email": JORDAN, "order_id": "BK-2002"})),
+        F.tools(("get_order", {"order_id": "BK-2002"})),
+        F.text("Someone will email you within 1 business day."),
+    ])
+    r = a.respond("Where is my order? jordan.patel@example.com, BK-2002")
+    rules = [e["id"] for e in events(r, "escalation_rule")]
+    assert "broken_promise" in rules
+    assert any(e["name"] == "escalate_to_human" and e["ok"] for e in events(r, "tool_call"))
+    assert r.state["handoff"]["status"] == "waiting"
+    assert "email you within" not in r.reply
+    assert "ESC-1042" in r.reply
+    # The model is not called again while a teammate is expected.
+    quiet = a.respond("Are you still there?")
+    assert quiet.usage["model_calls"] == 0 and "teammate" in quiet.reply.lower()
+    assert len(llm.requests) == 3
+
+
+def test_a_written_record_still_sends_after_the_handoff():
+    a, _ = make_agent([
+        F.tools(("verify_customer", {"email": JORDAN, "order_id": "BK-2002"})),
+        F.text("A teammate will join this chat."),
+    ])
+    a.respond("Where is my order? jordan.patel@example.com, BK-2002")
+    r = a.respond("Please email me a record of this chat")
+    sent = [m for m in a.state.outbox if m["type"] == "conversation_record"]
+    assert sent and sent[0]["to"] == JORDAN and sent[0]["ticket_id"]
+    assert r.usage["model_calls"] == 0
+    assert "which email" not in r.reply.lower()
+
+
+def test_a_typed_zip_is_checked_before_the_model_replies():
+    a, _ = make_agent([
+        F.tools(("verify_customer", {"email": MAYA, "order_id": "BK-1001"})),
+        F.tools(("get_order", {"order_id": "BK-1001"})),
+        F.text("I can share the status now. What's the shipping ZIP?"),
+        F.text("Thanks, that ZIP matches."),
+    ])
+    first = a.respond("Where is BK-1001 and what's the tracking number? maya.chen@example.com")
+    assert "1Z84" not in first.reply and a.state.zip_challenge == "BK-1001"
+    second = a.respond("The shipping ZIP for BK-1001 is 80302")
+    assert any(e["name"] == "confirm_shipping_zip" and e["ok"] for e in events(second, "tool_call"))
+    assert "BK-1001" in a.state.postal_verified
 
 
 def test_trace_shows_the_http_calls_each_tool_made():

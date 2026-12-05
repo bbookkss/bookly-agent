@@ -75,8 +75,11 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: s
 .launcher svg { width: 22px; height: 22px; }
 .launcher:hover { filter: brightness(1.08); }
 body.chat-open .launcher { display: none; }
-.panel { position: fixed; right: 24px; bottom: 24px; z-index: 50; width: 390px; height: min(640px, calc(100vh - 48px)); background: var(--card); border-radius: 18px; box-shadow: 0 30px 70px -20px rgba(20,30,25,.45), 0 0 0 1px rgba(0,0,0,.05); display: none; flex-direction: column; overflow: hidden; transform-origin: bottom right; }
-body.chat-open .panel { display: flex; animation: pop .18s ease-out; }
+.dock { position: fixed; right: 24px; bottom: 24px; z-index: 50; display: none; gap: 12px; align-items: flex-end; }
+body.chat-open .dock { display: flex; }
+.panel { position: relative; width: 390px; height: min(640px, calc(100vh - 48px)); background: var(--card); border-radius: 18px; box-shadow: 0 30px 70px -20px rgba(20,30,25,.45), 0 0 0 1px rgba(0,0,0,.05); display: flex; flex-direction: column; overflow: hidden; transform-origin: bottom right; animation: pop .18s ease-out; }
+.hood { display: none; }
+body.hood-open .hood { display: flex; }
 @keyframes pop { from { opacity: 0; transform: scale(.96) translateY(8px); } to { opacity: 1; transform: none; } }
 .phead { background: var(--green); color: var(--green-fg); padding: 14px 14px 14px 16px; display: flex; align-items: center; gap: 10px; }
 .avatar { width: 36px; height: 36px; flex: none; display: grid; place-items: center; }
@@ -136,6 +139,17 @@ body.chat-open .panel { display: flex; animation: pop .18s ease-out; }
 .fine { text-align: center; font-size: 11.5px; color: var(--muted); padding: 0 10px 8px; background: var(--card); }
 .fine a { color: var(--green); }
 .notice { align-self: stretch; font-size: 13px; color: var(--bad); background: #FBEDEB; border-radius: 10px; padding: 10px 12px; }
+.joined { align-self: stretch; font-size: 13px; color: var(--green); background: var(--green-soft); border-radius: 10px; padding: 10px 12px; text-align: center; }
+.zipbox { align-self: stretch; border: 1px solid var(--green); border-radius: 12px; padding: 12px; background: var(--card); display: flex; flex-direction: column; gap: 8px; }
+.zipbox .k { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--green); }
+.zipbox form { display: flex; gap: 8px; }
+.zipbox input { flex: 1; font: 14px/1.4 var(--sans); padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.hood .pin { align-self: stretch; font-size: 12.5px; color: var(--muted); background: var(--gold-soft); border-radius: 12px; padding: 10px 12px; }
+.hood .pin a { color: var(--green); }
+.hood .m.h { align-self: stretch; max-width: none; font-size: 12.5px; background: #F7F4EC; border: 1px solid var(--line); }
+.hood .m.h b { display: block; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--green); margin-bottom: 3px; }
+.hood .m.h.bad { background: #FBEDEB; }
+.hood .m.h code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; white-space: pre-wrap; }
 .gate { display: flex; flex-direction: column; gap: 8px; padding: 20px; }
 .gate input { font: inherit; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; }
 
@@ -145,8 +159,10 @@ body.chat-open .panel { display: flex; animation: pop .18s ease-out; }
   .stack { height: 260px; }
   .perks { grid-template-columns: 1fr; }
 }
-@media (max-width: 480px) {
-  .panel { right: 0; bottom: 0; width: 100vw; height: 100dvh; border-radius: 0; }
+@media (max-width: 860px) {
+  .dock { right: 0; bottom: 0; left: 0; flex-direction: column-reverse; gap: 0; }
+  .panel { width: 100vw; height: min(70dvh, 640px); border-radius: 16px 16px 0 0; }
+  body.hood-open .panel { height: 46dvh; }
   .launcher { right: 16px; bottom: 16px; }
 }
 </style>
@@ -192,7 +208,7 @@ body.chat-open .panel { display: flex; animation: pop .18s ease-out; }
 <footer>
   <div class="wrap">
     <span>© 2026 Bookly, a fictional bookstore built for a demo.</span>
-    <span><a href="/console">Agent console (under the hood)</a> · <a href="/api/docs">Bookly API docs</a></span>
+    <span><a href="/console">CX console</a> · <a href="/api/docs">Bookly API docs</a></span>
   </div>
 </footer>
 <div class="toast" id="toast">This is a demo store, so checkout is turned off.</div>
@@ -202,6 +218,17 @@ body.chat-open .panel { display: flex; animation: pop .18s ease-out; }
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>
   Need help?
 </button>
+<div class="dock" id="dock">
+<div class="panel hood" id="hood" role="dialog" aria-label="What the assistant is doing">
+  <div class="phead">
+    <div class="who"><b>Under the hood</b><span>This conversation, as it happens</span></div>
+    <button class="iconbtn" id="hood-close" aria-label="Close the under the hood panel">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="msgs" id="hood-msgs"></div>
+  <div class="fine">Knowledge and policy are read in full. Nothing here is retrieved.</div>
+</div>
 <div class="panel" id="panel" role="dialog" aria-label="Bookly Help chat">
   <div class="phead">
     <div class="avatar"><svg class="face" viewBox="0 0 40 40" aria-hidden="true"><rect x="5" y="4" width="30" height="32" rx="4" class="cover"/><rect x="5" y="4" width="5" height="32" rx="2" class="spine"/><g class="eyes"><ellipse cx="18" cy="17" rx="2.4" ry="3"/><ellipse cx="27" cy="17" rx="2.4" ry="3"/></g><path d="M17 25 q5 4 10 0" class="smile"/></svg></div>
@@ -214,7 +241,8 @@ body.chat-open .panel { display: flex; animation: pop .18s ease-out; }
     </button>
     <div class="menu" id="menu">
       <button id="new-convo">New conversation<small>Start over with a fresh chat</small></button>
-      <a id="hood-link" href="/console" target="_blank" rel="noopener">See under the hood ↗<small>This conversation, step by step</small></a>
+      <button id="hood-link" type="button">See under the hood<small>This conversation, step by step</small></button>
+      <a id="cx-link" href="/console">Open in the CX console<small>Where a teammate joins this chat</small></a>
     </div>
   </div>
   <div class="msgs" id="msgs" aria-live="polite"></div>
@@ -226,6 +254,7 @@ body.chat-open .panel { display: flex; animation: pop .18s ease-out; }
   </form>
   <div class="fine">AI assistant. Sensitive actions always need your confirmation.</div>
 </div>
+</div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -234,7 +263,7 @@ const saved = { get(k) { try { return sessionStorage.getItem(k); } catch { retur
                 set(k, v) { try { sessionStorage.setItem(k, v); } catch {} },
                 del(k) { try { sessionStorage.removeItem(k); } catch {} } };
 let passcode = (() => { try { return localStorage.getItem("bookly-passcode") || ""; } catch { return ""; } })();
-let chatId = null, busy = false, cfg = {}, started = false;
+let chatId = null, busy = false, cfg = {}, started = false, seen = 0, pollTimer = null, hoodPinned = false;
 
 // ---- storefront ----
 const BOOKS = [
@@ -290,11 +319,13 @@ function chips(labels, onPick) {
 function notice(text) { const d = document.createElement("div"); d.className = "notice"; d.textContent = text; add(d); }
 
 async function start() {
-  $("msgs").innerHTML = ""; chatId = null; saved.del("bookly-chat");
+  $("msgs").innerHTML = ""; $("hood-msgs").innerHTML = ""; hoodPinned = false;
+  chatId = null; saved.del("bookly-chat"); stopPoll();
   try {
     const data = await call("/chat");
-    chatId = data.chat_id; saved.set("bookly-chat", chatId);
-    $("hood-link").href = "/console?chat=" + encodeURIComponent(chatId);
+    chatId = data.chat_id; saved.set("bookly-chat", chatId); seen = 0;
+    $("cx-link").href = "/console?chat=" + encodeURIComponent(chatId);
+    pinHood();
     bubble("a", md("Hi! I'm Bookly's assistant. I can track orders, start returns, apply promo codes and help with your account. What can I do for you?"));
     chips(["Where's my order?", "Return or refund", "Apply a promo code", "Reset my password"], send);
   } catch (e) { if (e.message !== "passcode") notice(e.message); }
@@ -325,7 +356,9 @@ async function send(text) {
       card.innerHTML = `<span class="k">Done${ref ? " · " + esc(ref) : ""}</span><span class="amt">${esc(r.refund)}</span><p>Refund to your original payment method within ${esc(r.refund_timeline || "a few business days")}.</p>`;
       add(card);
     }
-    bubble("a", md(data.reply));
+    if (data.reply) bubble("a", md(data.reply));
+    seen += 1;
+    applyLive(data);
     if (data.state.proposals.some((p) => p.status === "pending")) chips(["Yes, go ahead", "No, change something"], send);
   } catch (e) { typing.remove(); if (e.message !== "passcode") notice(e.message); }
   busy = false; $("send").disabled = false; $("input").focus();
@@ -369,6 +402,7 @@ async function streamTurn(text, onStatus) {
       if (!line) continue;
       const event = JSON.parse(line);
       if (event.type === "status") onStatus(event.label);
+      else if (event.type === "trace") renderHoodEvent(event.event);
       else if (event.type === "done") return event;
       else if (event.type === "error") throw new Error("The assistant hit a problem. Please try again.");
     }
@@ -395,9 +429,12 @@ async function resume() {
     const r = await fetch(`/chat/${encodeURIComponent(id)}`, { headers: { "X-Demo-Passcode": passcode } }).catch(() => null);
     if (r && r.ok) {
       const data = await r.json(); chatId = id;
-      $("hood-link").href = "/console?chat=" + encodeURIComponent(chatId);
+      $("cx-link").href = "/console?chat=" + encodeURIComponent(chatId);
+      pinHood();
       bubble("a", md("Hi! I'm Bookly's assistant. What can I do for you?"));
-      for (const t of data.history) { bubble("c", esc(t.text)); bubble("a", md(t.reply)); }
+      for (const t of data.history) renderItem(t);
+      seen = data.history.length;
+      applyLive(data);
       if (data.state.proposals.some((p) => p.status === "pending")) chips(["Yes, go ahead", "No, change something"], send);
       return;
     }
@@ -411,7 +448,13 @@ $("hero-help").onclick = () => { openChat(); };
 $("close-btn").onclick = () => { document.body.classList.remove("chat-open"); $("menu").classList.remove("on"); };
 $("menu-btn").onclick = (e) => { e.stopPropagation(); $("menu").classList.toggle("on"); };
 document.addEventListener("click", (e) => { if (!e.target.closest("#menu")) $("menu").classList.remove("on"); });
-$("new-convo").onclick = () => { $("menu").classList.remove("on"); start(); };
+$("new-convo").onclick = () => { $("menu").classList.remove("on"); stopPoll(); start(); };
+$("hood-link").onclick = () => {
+  $("menu").classList.remove("on");
+  document.body.classList.toggle("hood-open");
+  if (document.body.classList.contains("hood-open")) pinHood();
+};
+$("hood-close").onclick = () => document.body.classList.remove("hood-open");
 $("compose").onsubmit = (e) => { e.preventDefault(); send($("input").value); };
 $("input").addEventListener("input", autosize);
 $("input").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send($("input").value); } };
@@ -427,8 +470,96 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("close-b
     $("launcher").onclick = () => { openChatBare(); };
   }
 })();
+function pinHood() {
+  if (hoodPinned) return;
+  hoodPinned = true;
+  const d = document.createElement("div"); d.className = "pin";
+  d.innerHTML = "The knowledge docs are loaded in full on every turn, and policy.toml is read by code. There is no retrieval step and no vector store. <a href=\"/docs/DECISIONS.md\" target=\"_blank\" rel=\"noopener\">Why, in How we decided</a>.";
+  $("hood-msgs").append(d);
+}
+function hoodBubble(html, bad) {
+  const d = document.createElement("div"); d.className = "m h" + (bad ? " bad" : ""); d.innerHTML = html;
+  $("hood-msgs").append(d); $("hood-msgs").scrollTop = $("hood-msgs").scrollHeight;
+}
+function renderHoodEvent(e) {
+  if (!e || e.type === "turn" || e.type === "model_call" || e.type === "reply") return;
+  if (e.type === "tool_call") {
+    const params = Object.entries(e.input || {}).map(([k, v]) => k + "=" + JSON.stringify(v)).join(", ");
+    hoodBubble("<b>" + esc(e.name) + "</b><code>" + esc(params || "(no parameters)") + "</code>");
+    hoodBubble("<b>Result" + (e.ok ? "" : " · blocked") + "</b><code>" + esc(JSON.stringify(e.result, null, 2)) + "</code>", !e.ok);
+    for (const c of e.api_calls || []) hoodBubble("<b>Bookly API</b><code>" + esc(c.method + " " + c.path + " → " + (c.status ?? "unreachable")) + "</code>", c.status >= 400);
+    if (e.policy && e.policy.length) hoodBubble("<b>policy.toml</b><code>" + esc(e.policy.map((p) => p.key + " = " + p.value).join("\n")) + "</code>");
+    return;
+  }
+  if (e.type === "grounding") {
+    hoodBubble("<b>Guardrail · grounding</b>" + esc(e.ok ? "Every id and amount is in a tool result, the knowledge base, or what the customer wrote." : "Flagged " + (e.unsupported || []).join(", ") + " and asked for a rewrite."), !e.ok);
+    return;
+  }
+  if (e.type === "knowledge") {
+    const cites = (e.citations || []).map((c) => c.doc + " → " + c.section).join("; ");
+    hoodBubble("<b>Knowledge · loaded in full</b>" + esc(cites) + "<br>" + esc(e.note || ""));
+    return;
+  }
+  if (e.type === "escalation_rule") {
+    hoodBubble("<b>Escalation rule · " + esc(e.id) + "</b>" + esc(e.why));
+    return;
+  }
+  if (e.type === "handoff") {
+    hoodBubble("<b>Handoff · " + esc(e.status) + "</b>" + esc(e.note || ""));
+  }
+}
+function renderItem(t) {
+  if (t.kind === "join") { const d = document.createElement("div"); d.className = "joined"; d.textContent = t.text; add(d); hoodBubble("<b>Teammate joined</b>" + esc(t.text)); return; }
+  if (t.kind === "human") { bubble("a", md("**" + (t.agent_name || "Bookly") + ":** " + t.text)); hoodBubble("<b>Teammate</b>" + esc(t.text)); return; }
+  bubble("c", esc(t.text));
+  if (t.reply) bubble("a", md(t.reply));
+  for (const e of t.trace || []) renderHoodEvent(e);
+}
+function zipForm(orderId) {
+  const existing = document.querySelector(".zipbox");
+  if (existing && existing.dataset.order === orderId) return;
+  document.querySelectorAll(".zipbox").forEach((z) => z.remove());
+  const box = document.createElement("div"); box.className = "zipbox"; box.dataset.order = orderId;
+  box.innerHTML = `<span class="k">Confirm the shipping ZIP for ${esc(orderId)}</span><form><input inputmode="numeric" maxlength="10" placeholder="80302" aria-label="Shipping ZIP"><button class="btn" type="submit">Confirm</button></form>`;
+  box.querySelector("form").onsubmit = (e) => {
+    e.preventDefault();
+    const zip = box.querySelector("input").value.trim();
+    if (!zip) return;
+    box.remove();
+    send("The shipping ZIP for " + orderId + " is " + zip);
+  };
+  add(box);
+}
+function applyLive(data) {
+  const s = data.state || {};
+  const handoff = s.handoff;
+  if (handoff && handoff.status === "active") {
+    $("panel").querySelector(".who span").textContent = (handoff.agent_name || "A teammate") + " is here";
+  } else if (handoff) {
+    $("panel").querySelector(".who span").textContent = "A teammate is joining this chat";
+  }
+  if (s.zip_challenge && !(s.postal_verified || []).includes(s.zip_challenge) && !s.postal_locked) zipForm(s.zip_challenge);
+  else document.querySelectorAll(".zipbox").forEach((z) => z.remove());
+  if (handoff) startPoll(); else stopPoll();
+}
+function startPoll() {
+  if (pollTimer) return;
+  pollTimer = setInterval(poll, 2000);
+}
+function stopPoll() { clearInterval(pollTimer); pollTimer = null; }
+async function poll() {
+  if (!chatId || busy) return;
+  const r = await fetch(`/chat/${encodeURIComponent(chatId)}`, { headers: { "X-Demo-Passcode": passcode } }).catch(() => null);
+  if (!r || !r.ok) return;
+  const data = await r.json();
+  const fresh = data.history.slice(seen);
+  for (const t of fresh) renderItem(t);
+  seen = data.history.length;
+  applyLive(data);
+}
 function openChatBare() {
   document.body.classList.add("chat-open"); started = true; $("msgs").innerHTML = "";
+  pinHood();
   notice("The assistant needs an Anthropic API key. Add ANTHROPIC_API_KEY to the .env file and restart the server.");
 }
 </script>

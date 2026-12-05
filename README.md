@@ -20,7 +20,8 @@ uv run uvicorn bookly.web.main:app --port 8000
 Then open:
 
 - http://localhost:8000 is the storefront. Click "Need help?" to chat as a customer.
-- http://localhost:8000/console is the same agent with every Claude call, tool call, API request, and guardrail visible. In the widget, "⋯ → See under the hood" opens the current conversation there.
+- http://localhost:8000/console is where a CX person joins a handed-off chat. It shows the rules that fired, the context summary, and the same trace.
+- In the widget, "⋯ → See under the hood" opens a second panel beside the chat, not the console. It streams each tool call, the Bookly API request behind it, guardrail checks, and which knowledge section and policy.toml values were used.
 - http://localhost:8000/api/docs is Bookly's API, the systems the tools call.
 
 To use Supabase instead of the in-memory data, run `supabase/migrations/*.sql` then `supabase/seed.sql` in a new project and set `BOOKLY_DATABASE_URL`. See [docs/DATA.md](docs/DATA.md).
@@ -28,11 +29,11 @@ To use Supabase instead of the in-memory data, run `supabase/migrations/*.sql` t
 ```bash
 uv run python cli.py --trace                  # chat in the terminal
 uv run python scripts/run_scenarios.py        # the demo scenarios against the real model (~$0.30)
-uv run python scripts/eval_breadth.py         # 39 graded scenarios against the real model (last run was $0.82)
-uv run pytest                                 # 163 tests collected, no API key needed
+uv run python scripts/eval_breadth.py         # 48 graded scenarios against the real model (see docs/EVALS.md)
+uv run pytest                                 # 171 tests collected, no API key needed
 ```
 
-`pytest` collects 163 tests. Ten of those rerun the API contract against Supabase and skip unless `BOOKLY_TEST_DATABASE_URL` is set. The rest don't need a database.
+`pytest` collects 171 tests. Ten of those rerun the API contract against Supabase and skip unless `BOOKLY_TEST_DATABASE_URL` is set. The rest don't need a database. How the three eval layers fit together is in [docs/EVALS.md](docs/EVALS.md).
 
 Test customers: `maya.chen@example.com` (BK-1001 to BK-1004), `jordan.patel@example.com` (BK-2001, BK-2002), `samr@example.net` (an old email, BK-4001), `lee.morgan@example.com` (guest checkout, BK-7001). The demo clock is fixed at 2 December 2026.
 
@@ -46,7 +47,7 @@ Test customers: `maya.chen@example.com` (BK-1001 to BK-1004), `jordan.patel@exam
             Tools (bookly/tools.py)          ◀── guardrails live here, checked against
                  │  HTTP                          conversation state only code can write
                  ▼
-            Bookly API (bookly/api)          ◀── 13 endpoints, one router per system
+            Bookly API (bookly/api)          ◀── 15 endpoints, one router per system
                  │  SQL
                  ▼
    accounts · orders · shipping · returns · support     (Supabase, or seed data in memory)
@@ -73,6 +74,7 @@ What code guarantees, whatever the model says:
 ## Read more
 
 - [docs/DECISIONS.md](docs/DECISIONS.md): the design choices and what they cost, including why there's no RAG yet
+- [docs/EVALS.md](docs/EVALS.md): pytest, the demo scripts, and the 48 graded scenarios
 - [docs/API.md](docs/API.md): the Bookly API contract and how each tool maps to it
 - [docs/DATA.md](docs/DATA.md): the five systems, and which customer each edge case is for
 - [docs/SECURITY.md](docs/SECURITY.md): the impostor case

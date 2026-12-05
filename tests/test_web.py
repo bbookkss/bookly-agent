@@ -16,10 +16,15 @@ def web(script, passcode=None):
 
 def test_page_and_api_docs_are_served():
     client, _ = web([])
-    assert "Bookly Help" in client.get("/").text             # the storefront with the widget
+    page = client.get("/").text
+    assert "Bookly Help" in page             # the storefront with the widget
+    assert '<button id="hood-link"' in page  # the menu opens the side panel
+    assert "loaded in full" in page and "/docs/DECISIONS.md" in page
     assert "Bookly Demo Console" in client.get("/console").text
     assert client.get("/api/openapi.json").json()["info"]["title"] == "Bookly API"
     assert client.get("/config").json()["data"] == "local data"
+    notes = client.get("/docs/DECISIONS.md")
+    assert notes.status_code == 200 and "text/plain" in notes.headers["content-type"]
 
 
 def test_full_return_through_the_web_endpoints():
@@ -93,6 +98,29 @@ def test_streaming_sends_status_lines_then_the_reply():
     assert lines[-1]["type"] == "done" and lines[-1]["reply"] == "BK-1002 was delivered on November 20."
     # The history and the console see it like any other turn.
     assert client.get(f"/chat/{chat['chat_id']}").json()["history"][0]["reply"] == lines[-1]["reply"]
+
+
+def test_a_teammate_joins_the_same_chat_and_the_bot_stays_quiet():
+    client, _ = web([
+        F.tools(("verify_customer", {"email": "jordan.patel@example.com", "order_id": "BK-2002"})),
+        F.text("Someone will email you within 1 business day."),
+    ])
+    chat = client.post("/chat").json()
+    cid = chat["chat_id"]
+    r = client.post(f"/chat/{cid}/message", json={
+        "text": "My order still hasn't shown up. jordan.patel@example.com, BK-2002",
+    }).json()
+    assert r["state"]["handoff"]["status"] == "waiting"
+    assert any(rule["id"] == "broken_promise" for rule in r["state"]["fired_rules"])
+    assert client.post(f"/chat/{cid}/human-reply", json={"text": "too soon"}).status_code == 409
+    joined = client.post(f"/chat/{cid}/join", json={"name": "Alex"}).json()
+    assert joined["state"]["handoff"]["status"] == "active"
+    assert joined["history"][-1]["text"] == "Alex from Bookly joined the chat"
+    quiet = client.post(f"/chat/{cid}/message", json={"text": "Are you there?"}).json()
+    assert quiet["usage"]["model_calls"] == 0
+    reply = client.post(f"/chat/{cid}/human-reply", json={"text": "I have ESC-1042 in front of me."}).json()
+    assert reply["history"][-1]["kind"] == "human"
+    assert reply["history"][-1]["text"] == "I have ESC-1042 in front of me."
 
 
 def test_status_labels_come_from_code_not_a_model():

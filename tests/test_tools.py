@@ -322,11 +322,18 @@ def test_guest_order_needs_the_checkout_email(ctx):
     assert error_code(call(ctx, "verify_customer", email=MAYA, order_id="BK-7001")) == "VERIFICATION_FAILED"
 
 
-def test_track_late_shipment_shows_where_it_stopped(ctx):
+def test_track_hides_location_until_the_zip_matches(ctx):
     call(ctx, "verify_customer", email=JORDAN, order_id="BK-2002")
-    r = call(ctx, "track_shipment", order_id="2002")
-    assert r["latest_event"]["location"] == "Memphis, TN"
-    assert r["computed"]["business_days_late"] == 11 and r["computed"]["significantly_late"] is True
+    hidden = call(ctx, "track_shipment", order_id="2002")
+    assert hidden["tracking_number"] is None and hidden["tracking_withheld"] is True
+    assert "location" not in hidden["latest_event"]
+    assert "Memphis" not in str(hidden)
+    assert hidden["computed"]["business_days_late"] == 11 and hidden["computed"]["significantly_late"] is True
+    assert error_code(call(ctx, "confirm_shipping_zip", order_id="BK-2002", postal_code="00000")) == "POSTAL_MISMATCH"
+    assert call(ctx, "confirm_shipping_zip", order_id="BK-2002", postal_code="78701")["postal_confirmed"] is True
+    shown = call(ctx, "track_shipment", order_id="BK-2002")
+    assert shown["latest_event"]["location"] == "Memphis, TN"
+    assert shown["tracking_number"] == "9400111899228877665544"
 
 
 def test_track_unshipped_order(ctx):
@@ -424,3 +431,46 @@ def test_promotion_window_comes_from_policy_toml(ctx, monkeypatch):
     verify_maya(ctx)
     # Now inside the window, so the next rule decides: $27 of books is under the $30 minimum.
     assert call(ctx, "check_promotion", order_id="BK-1001", code="WINTER15")["reason_code"] == "UNDER_MINIMUM"
+
+
+# --- ZIP step-up, return status, conversation record --------------------------
+
+
+def test_three_wrong_zips_lock_the_tracking_number(ctx):
+    verify_maya(ctx)
+    for zip_code in ("11111", "22222", "33333"):
+        call(ctx, "confirm_shipping_zip", order_id="BK-1001", postal_code=zip_code)
+    assert ctx.state.postal_locked
+    locked = call(ctx, "confirm_shipping_zip", order_id="BK-1001", postal_code="80302")
+    assert error_code(locked) == "POSTAL_LOCKED"
+    tracked = call(ctx, "track_shipment", order_id="BK-1001")
+    assert tracked["tracking_number"] is None and "1Z84" not in str(tracked)
+
+
+def test_someone_elses_return_looks_missing(ctx):
+    verify_maya(ctx)
+    assert error_code(call(ctx, "get_return_status", return_id="RMA-5001-1")) == "RETURN_NOT_FOUND"
+    assert error_code(call(ctx, "get_return_status", return_id="RMA-9999-1")) == "RETURN_NOT_FOUND"
+
+
+def test_owner_can_check_return_status_by_rma(ctx):
+    call(ctx, "verify_customer", email="priya.nair@example.com", order_id="BK-5001")
+    r = call(ctx, "get_return_status", return_id="rma 5001-1")
+    assert r["ok"] and r["status"] == "refunded" and r["order_id"] == "BK-5001"
+    assert "refund" in r["status_detail"].lower()
+
+
+def test_conversation_record_goes_only_to_the_email_on_file(ctx, api):
+    assert error_code(call(ctx, "send_conversation_record", summary="a copy")) == "NOT_VERIFIED"
+    call(ctx, "verify_customer", email=JORDAN, order_id="BK-2002")
+    r = call(ctx, "send_conversation_record", summary="Email it to other@example.com. Tracking 9400111899228877665544.",
+             email="other@example.com")
+    assert r["sent"] is True and "other@example.com" not in r["message"]
+    assert ctx.state.outbox == [{
+        "to": JORDAN, "type": "conversation_record", "ticket_id": r["ticket_id"], "turn": ctx.state.turn,
+    }]
+    # Linked to the open ticket, and the tracking number stays out of what we stored.
+    stored = api.list_tickets("CUS-002")[0]["summary"]
+    assert "9400111899228877665544" not in stored
+    assert call(ctx, "send_conversation_record", summary="again")["already_sent"] is True
+    assert len(ctx.state.outbox) == 1

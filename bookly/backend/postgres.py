@@ -192,6 +192,16 @@ class PostgresBackend:
             ).fetchall()
         return _clean(s)
 
+    def confirm_postal(self, order_id: str, postal_code: str) -> dict:
+        with self.pool.connection() as conn:
+            row = conn.execute(
+                "select postal_code from shipping.destinations where order_id = %s", (order_id,)
+            ).fetchone()
+        if row is None:
+            raise not_found("DESTINATION_NOT_FOUND", f"No shipping ZIP on file for {order_id}.")
+        digits = "".join(ch for ch in (postal_code or "") if ch.isdigit())
+        return {"match": len(digits) >= 5 and digits[:5] == row["postal_code"]}
+
     # --- returns --------------------------------------------------------
 
     def list_returns(self, order_id: str) -> list[dict]:
@@ -206,6 +216,20 @@ class PostgresBackend:
                     "select sku, qty from returns.return_items where return_id = %s order by sku", (r["return_id"],)
                 ).fetchall()
         return _clean(rows)
+
+    def get_return(self, return_id: str) -> dict | None:
+        with self.pool.connection() as conn:
+            r = conn.execute(
+                """select return_id, order_id, status, reason, created_at, received_at
+                   from returns.returns where return_id = %s""",
+                (return_id,),
+            ).fetchone()
+            if r is None:
+                return None
+            r["items"] = conn.execute(
+                "select sku, qty from returns.return_items where return_id = %s order by sku", (return_id,)
+            ).fetchall()
+        return _clean(r)
 
     def create_return(self, order_id: str, skus: list[str], reason: str) -> dict:
         with self.pool.connection() as conn, conn.transaction():
@@ -245,9 +269,10 @@ class PostgresBackend:
         )
 
     def create_ticket(self, customer_id: str | None, order_id: str | None, priority: str,
-                      subject: str, summary: str) -> dict:
+                      subject: str, summary: str, status: str = "open") -> dict:
+        status = status if status in ("open", "closed") else "open"
         with self.pool.connection() as conn, conn.transaction():
-            if customer_id and order_id:
+            if customer_id and order_id and status != "closed":
                 existing = conn.execute(
                     """select ticket_id, status from support.tickets
                        where customer_id = %s and order_id = %s and status = 'open' for update""",
@@ -270,10 +295,10 @@ class PostgresBackend:
             conn.execute(
                 """insert into support.tickets
                    (ticket_id, customer_id, order_id, channel, status, priority, created_at, subject, summary)
-                   values (%s, %s, %s, 'agent_handoff', 'open', %s, %s, %s, %s)""",
-                (ticket_id, customer_id, order_id, priority, config.today(), subject, summary),
+                   values (%s, %s, %s, 'agent_handoff', %s, %s, %s, %s, %s)""",
+                (ticket_id, customer_id, order_id, status, priority, config.today(), subject, summary),
             )
-        return {"ticket_id": ticket_id, "status": "open", "existing": False}
+        return {"ticket_id": ticket_id, "status": status, "existing": False}
 
     def log_conversation(self, customer_id: str | None, outcome: str | None,
                          transcript: list, trace: list) -> dict:

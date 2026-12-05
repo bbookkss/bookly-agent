@@ -72,6 +72,9 @@ class BooklyClient:
     def lookup_customer(self, email: str) -> dict | None:
         return self._get_or_none("/accounts/customers/lookup", params={"email": email})
 
+    def get_customer(self, customer_id: str) -> dict | None:
+        return self._get_or_none(f"/accounts/customers/{quote(customer_id)}")
+
     def create_password_reset(self, customer_id: str) -> dict:
         return self._request("POST", f"/accounts/customers/{quote(customer_id)}/password-resets")
 
@@ -95,10 +98,18 @@ class BooklyClient:
     def get_shipment(self, order_id: str) -> dict | None:
         return self._get_or_none(f"/shipping/orders/{quote(order_id)}/shipment")
 
+    def confirm_postal(self, order_id: str, postal_code: str) -> dict:
+        return self._request(
+            "POST", f"/shipping/orders/{quote(order_id)}/confirm-postal", json={"postal_code": postal_code}
+        )
+
     # --- returns --------------------------------------------------------
 
     def list_returns(self, order_id: str) -> list[dict]:
         return self._request("GET", "/returns", params={"order_id": order_id})["returns"]
+
+    def get_return(self, return_id: str) -> dict | None:
+        return self._get_or_none(f"/returns/{quote(return_id)}")
 
     def create_return(self, order_id: str, skus: list[str], reason: str) -> dict:
         return self._request("POST", "/returns", json={"order_id": order_id, "skus": skus, "reason": reason})
