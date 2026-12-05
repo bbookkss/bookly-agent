@@ -21,6 +21,7 @@ def test_page_and_api_docs_are_served():
     assert '<button id="hood-link"' in page  # the menu opens the side panel
     assert "loaded in full" in page and "/docs/DECISIONS.md" in page
     assert 'placeholder="5-digit ZIP"' in page
+    assert "Ship a replacement" in page and "note_handoff_choice" in page
     assert "Waiting for a Bookly teammate to join" in page
     assert "data-turn" in page and "renderedUpTo" in page
     assert 'placeholder="80302"' not in page
@@ -109,6 +110,7 @@ def test_a_teammate_joins_the_same_chat_and_the_bot_stays_quiet():
         F.tools(("verify_customer", {"email": "jordan.patel@example.com", "order_id": "BK-2002"})),
         F.tools(("get_order", {"order_id": "BK-2002"})),
         F.text("Someone will email you within 1 business day."),
+        F.text("I'm still here."),
     ])
     chat = client.post("/chat").json()
     cid = chat["chat_id"]
@@ -119,12 +121,14 @@ def test_a_teammate_joins_the_same_chat_and_the_bot_stays_quiet():
     assert r["state"]["zip_challenge"] is None
     assert r["history_length"] == 1
     assert any(rule["id"] == "broken_promise" for rule in r["state"]["fired_rules"])
+    assert "replacement" in r["reply"] and "refund" in r["reply"] and r["state"]["handoff"]["offer_resolution"]
     wrong = client.post(f"/chat/{cid}/message", json={"text": "The shipping ZIP for BK-2002 is 80302"}).json()
     assert "doesn't match" in wrong["reply"] and "2 tries left" in wrong["reply"]
     assert wrong["usage"]["model_calls"] == 0 and wrong["history_length"] == 2
     history = client.get(f"/chat/{cid}").json()["history"]
     assert sum(1 for t in history if "80302" in t.get("text", "")) == 1
-    assert client.post(f"/chat/{cid}/message", json={"text": "hello?"}).json()["reply"] == ""
+    hello = client.post(f"/chat/{cid}/message", json={"text": "hello?"}).json()
+    assert hello["reply"] == "I'm still here." and hello["usage"]["model_calls"] == 1
     assert client.post(f"/chat/{cid}/human-reply", json={"text": "too soon"}).status_code == 409
     joined = client.post(f"/chat/{cid}/join", json={"name": "Alex"}).json()
     assert joined["state"]["handoff"]["status"] == "active"

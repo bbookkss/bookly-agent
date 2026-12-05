@@ -34,6 +34,21 @@ from bookly.tools import TOOL_SCHEMAS, ToolContext, run_tool
 _CITE = re.compile(r"\(Source:\s*([^,)]+?)\s*,\s*([^)]+?)\s*\)")
 _ZIP = re.compile(r"\b(\d{5})(?:-\d{4})?\b")
 _ZIP_FOR = re.compile(r"shipping ZIP for (BK-\d+) is (\d{5})", re.IGNORECASE)
+_CHOICE = (
+    ("replacement", re.compile(r"\b(replacement|replace( it| the order| my order)?)\b", re.IGNORECASE)),
+    ("refund", re.compile(r"\b(refund|money back)\b", re.IGNORECASE)),
+    ("trace", re.compile(r"\b(wait for the carrier|carrier trace)\b", re.IGNORECASE)),
+)
+_LIMITED_TOOLS = frozenset({"send_conversation_record", "note_handoff_choice"})
+_LIMITED_NOTE = (
+    "A teammate is joining this chat and can already see it. Until they arrive, stay and help the customer choose. "
+    "Call note_handoff_choice when they pick a replacement, a refund, or waiting for the carrier trace. "
+    "Call send_conversation_record if they want an email copy. It goes only to the email on the account, so never "
+    "ask which address to use. Answer a simple question from the conversation so far. "
+    "Do not start a return, cancel an order, change an address, or share a tracking number. "
+    "A teammate carries out a replacement or a refund; you do not. "
+    "Do not say you are waiting for a teammate again; the screen already says that."
+)
 _RECORD = re.compile(
     r"\b(email me|e-mail me|send me (a |an )?(copy|record|summary)|written record|"
     r"email (me )?(a )?(record|copy|summary)|email (me )?this)\b",
@@ -92,6 +107,8 @@ class Agent:
 
     def __post_init__(self) -> None:
         self.system_prompt = build_system_prompt(self.today)
+        self._limited = False
+        self._zip_line = None
         self._sources.extend(d.text for d in load_knowledge())
         self._tools = [{**schema, "strict": True} for schema in TOOL_SCHEMAS]
         self._ctx = ToolContext(api=self.api, state=self.state, today=self.today)
@@ -104,7 +121,7 @@ class Agent:
             "max_tokens": limits.MAX_TOKENS,
             # Tools come first in the cache prefix, then this block: both are cached together.
             "system": [{"type": "text", "text": self.system_prompt, "cache_control": {"type": "ephemeral"}}],
-            "tools": self._tools,
+            "tools": [t for t in self._tools if t["name"] in _LIMITED_TOOLS] if self._limited else self._tools,
             "messages": messages,
             "output_config": {"effort": self.effort},
         }
@@ -146,18 +163,47 @@ class Agent:
         self._sources.append(text)
 
         self._zip_line = None
-        if self.state.bot_paused:
+        self._limited = False
+        if self.state.human_has_chat:
             zip_result = self._maybe_zip(text, trace)
             sent = self._maybe_record(text, trace)
             return self._paused(trace, done, sent, zip_result)
 
-        if any(p in text.lower() for p in policy.SETTINGS.frustration_phrases):
-            self.state.frustration_score += 1
-        notes = self._automatic(text, trace)
-        fresh = self._sync_rules(text, trace)
-        note = self._rule_note(fresh)
-        if note:
-            notes.append(note)
+        if self.state.handoff and self.state.handoff.get("status") == "waiting":
+            # The teammate hasn't joined. The model can note a choice, email a record, and answer
+            # a simple question. A bare ZIP still gets the code reply and does not spend a model call.
+            self._limited = True
+            notes = [_LIMITED_NOTE]
+            zip_result = self._maybe_zip(text, trace)
+            noted = self._maybe_note_choice(text, trace)
+            record = self._maybe_record(text, trace)
+            if zip_result is not None:
+                notes.append("Shipping ZIP check (run by code from the ZIP they typed): " + json.dumps(zip_result))
+            if noted is not None:
+                notes.append("Choice already written on the handoff: " + json.dumps(noted))
+            if record is not None:
+                notes.append("Conversation record (sent only to the email on the account): " + json.dumps(record))
+            zip_only = (
+                zip_result is not None
+                and noted is None
+                and not (record and record.get("ok"))
+                and (_ZIP_FOR.search(text) or re.fullmatch(r"\d{5}", text))
+            )
+            if zip_only:
+                reply = self._zip_reply(zip_result)
+                self.messages.append({"role": "assistant", "content": [{"type": "text", "text": reply}]})
+                trace.append({"type": "reply", "text": reply})
+                return TurnResult(reply=reply, trace=trace, state=self.state.to_dict(), usage={
+                    "input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "model_calls": 0,
+                })
+        else:
+            if any(p in text.lower() for p in policy.SETTINGS.frustration_phrases):
+                self.state.frustration_score += 1
+            notes = self._automatic(text, trace)
+            fresh = self._sync_rules(text, trace)
+            note = self._rule_note(fresh)
+            if note:
+                notes.append(note)
         if notes:
             self.messages.append({"role": "system", "content": "\n\n".join(notes)})
 
@@ -215,10 +261,10 @@ class Agent:
                     })
                 if self._needs_force(trace):
                     self._force_escalate(trace, text)
-                    reply = self._with_zip(self._handoff_line())
+                    reply = self._with_resolution_offer(self._with_zip(self._handoff_line()))
                     self.messages.append({"role": "assistant", "content": [{"type": "text", "text": reply}]})
                     return done(reply)
-                said = self._with_zip(said)
+                said = self._with_resolution_offer(self._with_zip(said))
                 if self._zip_line:
                     self.messages.append({"role": "assistant", "content": [{"type": "text", "text": said}]})
                 else:
@@ -352,14 +398,21 @@ class Agent:
             open_tickets=self.state.open_tickets,
             frustration_score=self.state.frustration_score,
             created_here=created,
+            customer_name=self.state.customer_first_name,
         )
         known = {r["id"] for r in self.state.fired_rules}
         pending = {r["id"] for r in self.state.pending_rules}
         fresh = []
         for hit in hits:
             if hit.id not in known:
-                self.state.fired_rules.append({"id": hit.id, "why": hit.why, "turn": self.state.turn})
-                trace.append({"type": "escalation_rule", "id": hit.id, "why": hit.why})
+                found = self._ticket_found(trace) if hit.id in ("broken_promise", "repeat_contact") else hit.found
+                self.state.fired_rules.append({
+                    "id": hit.id, "why": hit.why, "sub": hit.sub, "found": found,
+                    "opened_on": hit.opened_on, "turn": self.state.turn,
+                })
+                trace.append({
+                    "type": "escalation_rule", "id": hit.id, "why": hit.why, "sub": hit.sub, "found": found,
+                })
                 fresh.append(hit)
             if hit.id not in pending and not self.state.handoff:
                 self.state.pending_rules.append({"id": hit.id, "why": hit.why})
@@ -395,19 +448,85 @@ class Agent:
             trace,
         )
 
+    def _ticket_found(self, trace: list[dict]) -> str:
+        names = [e.get("name") for e in trace if e.get("type") == "tool_call" and e.get("ok")]
+        who = f"{self.state.customer_first_name}'s" if self.state.customer_first_name else "the customer's"
+        verified = "verify_customer" in names
+        looked = any(name in names for name in ("get_order", "list_orders", "track_shipment"))
+        if verified and not looked:
+            return f"Found in {who} ticket history right after verification, before the order lookup."
+        if looked:
+            return f"Found in {who} ticket history. The order had already been looked up."
+        return f"Found in {who} ticket history."
+
+    def _choice_in(self, text: str) -> str | None:
+        for choice, pattern in _CHOICE:
+            if pattern.search(text or ""):
+                return choice
+        return None
+
+    def _maybe_note_choice(self, text: str, trace: list[dict]) -> dict | None:
+        if not self.state.handoff or self.state.handoff.get("status") != "waiting":
+            return None
+        choice = self._choice_in(text)
+        if not choice:
+            return None
+        if self.state.handoff.get("preference") == choice:
+            return {"ok": True, "choice": choice, "already_noted": True}
+        return self._invoke("note_handoff_choice", {"choice": choice}, trace)
+
+    def _late_or_missed(self, trace: list[dict]) -> bool:
+        if any(rule["id"] == "broken_promise" for rule in self.state.fired_rules):
+            return True
+        for event in trace:
+            if event.get("type") != "tool_call" or not event.get("ok"):
+                continue
+            if event.get("name") not in ("get_order", "track_shipment"):
+                continue
+            result = event.get("result") or {}
+            computed = ((result.get("order") or {}).get("computed") or result.get("computed") or {})
+            if computed.get("significantly_late"):
+                return True
+        return False
+
+    def _note_escalation(self, name: str, result: dict, trace: list[dict]) -> None:
+        if name != "escalate_to_human" or not result.get("ok") or not self.state.handoff:
+            return
+        if self.state.handoff.get("offer_resolution"):
+            return
+        if self._late_or_missed(trace):
+            self.state.handoff["offer_resolution"] = True
+
+    def _resolution_offer(self) -> str:
+        return (
+            "While you wait, tell me what you'd like the teammate to do: ship a replacement, "
+            "refund the order, or wait for the carrier trace. I can't do those myself; a teammate will. "
+            "I can also email you a record of this chat."
+        )
+
+    def _with_resolution_offer(self, reply: str) -> str:
+        handoff = self.state.handoff or {}
+        if not handoff.get("offer_resolution") or handoff.get("offer_sent"):
+            return reply
+        low = (reply or "").lower()
+        handoff["offer_sent"] = True
+        if "replacement" in low and "refund" in low and ("trace" in low or "carrier" in low):
+            return reply
+        return f"{reply} {self._resolution_offer()}".strip()
+
     def _handoff_line(self) -> str:
         ticket = (self.state.handoff or {}).get("ticket_id")
         when = ""
         for rule in self.state.fired_rules:
             if rule["id"] != "broken_promise":
                 continue
-            found = re.search(r"(\d{4})-(\d{2})-(\d{2})", rule.get("why") or "")
-            if found:
+            opened = policy.parse_date(rule.get("opened_on"))
+            if opened:
                 month = (
                     "January", "February", "March", "April", "May", "June",
                     "July", "August", "September", "October", "November", "December",
-                )[int(found.group(2)) - 1]
-                when = f" from {month} {int(found.group(3))}"
+                )[opened.month - 1]
+                when = f" from {month} {opened.day}"
         ref = f" It's on {ticket}{when}." if ticket else ""
         return (
             "I'm bringing a teammate into this chat now. They can see the conversation, so you won't have to "
@@ -426,6 +545,7 @@ class Agent:
         if reads:
             event["policy"] = reads
         trace.append(event)
+        self._note_escalation(name, result, trace)
         return result
 
     def _run_tool(self, tool_use: Any, trace: list[dict]) -> dict:
@@ -448,6 +568,7 @@ class Agent:
         if reads:
             event["policy"] = reads
         trace.append(event)
+        self._note_escalation(tool_use.name, result, trace)
         block = {"type": "tool_result", "tool_use_id": tool_use.id, "content": payload}
         if not ok:
             block["is_error"] = True

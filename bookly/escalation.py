@@ -30,13 +30,37 @@ _ORDER = re.compile(r"\bBK[-\s]?(\d+)\b|\border\s+#?\s*(\d{3,})\b", re.IGNORECAS
 NO_IDENTITY_NEEDED = frozenset({"asked_for_human", "sustained_frustration"})
 
 
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _short_date(value: str | None) -> str:
+    opened = policy.parse_date(value)
+    if opened is None:
+        return value or "an unknown date"
+    return f"{_MONTHS[opened.month - 1]} {opened.day}"
+
+
+def _whose(name: str | None) -> str:
+    return f"{name}'s" if name else "The customer's"
+
+
 @dataclass(frozen=True)
 class RuleHit:
     id: str
     why: str
+    sub: str = ""
+    found: str = ""
+    opened_on: str | None = None
 
     def to_dict(self) -> dict:
-        return {"id": self.id, "why": self.why}
+        data = {"id": self.id, "why": self.why}
+        if self.sub:
+            data["sub"] = self.sub
+        if self.found:
+            data["found"] = self.found
+        if self.opened_on:
+            data["opened_on"] = self.opened_on
+        return data
 
 
 def orders_mentioned(text: str) -> set[str]:
@@ -61,6 +85,7 @@ def evaluate(
     open_tickets: list[dict],
     frustration_score: int,
     created_here: set[str],
+    customer_name: str | None = None,
 ) -> list[RuleHit]:
     """Rules matched by this turn. Caller drops ones that already fired."""
     s = policy.SETTINGS
@@ -69,27 +94,33 @@ def evaluate(
     mentioned = orders_mentioned(text)
     if selected_order_id:
         mentioned.add(selected_order_id)
+    whose = _whose(customer_name)
 
     for phrase in s.ask_for_human:
         if phrase in low:
             hits.append(RuleHit(
                 "asked_for_human",
-                f"The customer asked for a person ({phrase!r} is in what they wrote).",
+                f"They asked to talk to a person. Their message matched {phrase!r}.",
+                sub=f"Their message matched {phrase!r}.",
+                found="Matched in the message they just sent.",
             ))
             break
 
     if frustration_score >= s.frustration_turns:
         hits.append(RuleHit(
             "sustained_frustration",
-            f"{frustration_score} messages matched a frustration phrase. "
-            f"The threshold in policy.toml is {s.frustration_turns}.",
+            f"They've sounded frustrated in {frustration_score} messages in this chat. "
+            f"Policy hands the chat over at {s.frustration_turns} (escalation.frustration_turns).",
+            sub=f"Frustrated in {frustration_score} messages.",
+            found="Counted from the frustrated messages in this chat.",
         ))
 
     if _ADDRESS.search(text or ""):
         hits.append(RuleHit(
             "cannot_change_address",
-            "Changing a shipping address is not something the agent can do. "
-            "The chat goes to a person, who can see the order.",
+            "They asked to change a shipping address. The agent can't do that, so a person needs to step in.",
+            sub="They asked to change a shipping address.",
+            found="Matched an address-change request in the message they just sent.",
         ))
 
     for ticket in open_tickets:
@@ -102,28 +133,38 @@ def evaluate(
         age = _overdue(ticket, today)
         late = age >= s.follow_up_sla_business_days
         following_up = bool(_FOLLOW_UP.search(text or ""))
+        opened = ticket.get("created_at")
+        when = _short_date(opened)
+        ticket_id = ticket.get("ticket_id")
         if about_this and late:
             hits.append(RuleHit(
                 "broken_promise",
-                f"Ticket {ticket['ticket_id']} on {order_id} has been open since {ticket.get('created_at')} "
-                f"({age} business days) with no follow-up. "
-                f"The SLA in policy.toml is {s.follow_up_sla_business_days} business day(s). "
-                "The resolution is a person joining this chat, not another promise to email.",
+                f"{whose} open request from {when} ({ticket_id}) has had no reply for {age} business days. "
+                f"Policy allows {s.follow_up_sla_business_days} (support.follow_up_sla_business_days), "
+                "so a person needs to step in.",
+                sub=(
+                    f"{whose} open request from {when} ({ticket_id}) has had no reply "
+                    f"for {age} business days."
+                ),
+                opened_on=opened,
             ))
-        elif about_this and (following_up or (order_id == selected_order_id and following_up)):
+        elif about_this and following_up:
             hits.append(RuleHit(
                 "repeat_contact",
-                f"The customer is back about {order_id}, which already has open ticket {ticket['ticket_id']} "
-                f"from {ticket.get('created_at')} ({ticket.get('subject')}).",
+                f"{whose} already waiting on open request {ticket_id} for {order_id}, from {when} "
+                f"({ticket.get('subject')}). They're back about it, so a person needs to step in.",
+                sub=f"Open request {ticket_id} on {order_id} from {when}.",
+                opened_on=opened,
             ))
         elif about_this and order_id and order_id in orders_mentioned(text):
             # They named the order that already has an open ticket. That's a repeat even
             # without a follow-up phrase, as long as the ticket wasn't opened in this chat.
             hits.append(RuleHit(
                 "repeat_contact",
-                f"Open ticket {ticket['ticket_id']} is already on {order_id} "
-                f"({ticket.get('subject')}, opened {ticket.get('created_at')}). "
-                "A repeat contact on that ticket goes to a person.",
+                f"{whose} already waiting on open request {ticket_id} for {order_id}, from {when} "
+                f"({ticket.get('subject')}). They named that order again, so a person needs to step in.",
+                sub=f"Open request {ticket_id} on {order_id} from {when}.",
+                opened_on=opened,
             ))
 
     # One hit per rule id. broken_promise wins over a duplicate repeat_contact on the same ticket.
@@ -157,6 +198,11 @@ def instruction(hits: list[RuleHit], verified: bool) -> str:
             "so the customer should not have to repeat themselves. Do not promise that someone will email later "
             "as the way this gets fixed."
         )
+    if "broken_promise" in ids:
+        lines.append(
+            "In the same reply, offer what the teammate can do: ship a replacement, refund the order, "
+            "or wait for the carrier trace. Say you can't do those yourself. Also offer to email a record of the chat."
+        )
     lines.append(
         "If they want a written record, call send_conversation_record. It only goes to the email on the account. "
         "If they want an address to write to, use the support email from the knowledge base and cite the section. "
@@ -172,7 +218,8 @@ def context_summary(state, model_summary: str) -> str:
     if rules:
         lines.append("Rules that fired:")
         for rule in rules:
-            lines.append(f"- {rule['id']}: {rule['why']}")
+            found = f" {rule['found']}" if rule.get("found") else ""
+            lines.append(f"- {rule['id']}: {rule['why']}{found}")
     if state.verified_email:
         who = state.verified_customer_id or "guest checkout"
         lines.append(f"Customer: {state.verified_email} ({who}).")

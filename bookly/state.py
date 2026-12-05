@@ -26,6 +26,7 @@ class Proposal:
 class ConversationState:
     turn: int = 0
     verified_email: str | None = None  # the email the customer verified with (may be a past one)
+    customer_first_name: str | None = None
     verified_customer_id: str | None = None  # set by verify_customer; None for a guest
     verified_guest_order: str | None = None  # guest checkout: the one order they proved
     failed_verifications: int = 0
@@ -75,8 +76,8 @@ class ConversationState:
 
     @property
     def bot_paused(self) -> bool:
-        """Once a handoff is waiting or a person has joined, the model stays quiet."""
-        return bool(self.handoff and self.handoff.get("status") in ("waiting", "active"))
+        """Once a person has joined, the model stays quiet. While the handoff is only waiting, a limited turn still runs."""
+        return self.human_has_chat
 
     def next_id(self, prefix: str) -> str:
         n = self._counters.get(prefix, 0) + 1
