@@ -40,6 +40,10 @@ class ConversationState:
     # Open tickets from the last successful verify. Code reads these for escalation rules.
     open_tickets: list[dict] = field(default_factory=list)
     frustration_score: int = 0
+    # order_id -> status, from lookups in this chat. Code reads it for the delivered-but-missing rule.
+    order_status: dict[str, str] = field(default_factory=dict)
+    # Turn in which the customer last said an order never arrived.
+    not_received_turn: int | None = None
     fired_rules: list[dict] = field(default_factory=list)
     pending_rules: list[dict] = field(default_factory=list)
     # Live handoff. status is "waiting" until a person joins, then "active".

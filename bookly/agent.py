@@ -416,6 +416,11 @@ class Agent:
 
     def _sync_rules(self, text: str, trace: list[dict]) -> list[escalation.RuleHit]:
         created = {e["ticket_id"] for e in self.state.escalations}
+        if escalation.NOT_RECEIVED.search(text or ""):
+            self.state.not_received_turn = self.state.turn
+        said_recently = (
+            self.state.not_received_turn is not None and self.state.turn - self.state.not_received_turn <= 2
+        )
         hits = escalation.evaluate(
             text,
             self.today,
@@ -424,6 +429,8 @@ class Agent:
             frustration_score=self.state.frustration_score,
             created_here=created,
             customer_name=self.state.customer_first_name,
+            delivered_orders={o for o, s in self.state.order_status.items() if s == "delivered"},
+            recently_said_not_received=said_recently,
         )
         known = {r["id"] for r in self.state.fired_rules}
         pending = {r["id"] for r in self.state.pending_rules}

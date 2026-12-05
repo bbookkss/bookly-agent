@@ -24,6 +24,13 @@ _FOLLOW_UP = re.compile(
     r"didn.?t hear|haven.?t heard|last time|already (contacted|told|asked|wrote))\b",
     re.IGNORECASE,
 )
+# "it never came", "didn't arrive", "wasn't there", "missing", "stolen"...
+NOT_RECEIVED = re.compile(
+    r"\b(never (came|arrived|got (it|here)|showed( up)?|received)|did(n.?t| not) (arrive|come|get|receive|show)|"
+    r"has(n.?t| not) (arrived|come|shown)|not (arrived|received|delivered)|wasn.?t there|missing|stolen|"
+    r"never got)\b",
+    re.IGNORECASE,
+)
 _ORDER = re.compile(r"\bBK[-\s]?(\d+)\b|\border\s+#?\s*(\d{3,})\b", re.IGNORECASE)
 
 # These can hand off before we know who the customer is.
@@ -86,6 +93,8 @@ def evaluate(
     frustration_score: int,
     created_here: set[str],
     customer_name: str | None = None,
+    delivered_orders: set[str] | None = None,
+    recently_said_not_received: bool = False,
 ) -> list[RuleHit]:
     """Rules matched by this turn. Caller drops ones that already fired."""
     s = policy.SETTINGS
@@ -113,6 +122,20 @@ def evaluate(
             f"Policy hands the chat over at {s.frustration_turns} (escalation.frustration_turns).",
             sub=f"Frustrated in {frustration_score} messages.",
             found="Counted from the frustrated messages in this chat.",
+        ))
+
+    # The record says delivered, the customer says it never came. That's either a package lost or taken
+    # after delivery, or a claim that isn't true. Either way a person checks before anything is refunded.
+    disputed = sorted((mentioned | ({selected_order_id} if selected_order_id else set())) & (delivered_orders or set()))
+    if disputed and (recently_said_not_received or NOT_RECEIVED.search(text or "")):
+        oid = disputed[0]
+        hits.append(RuleHit(
+            "delivered_not_received",
+            f"{oid} shows as delivered, but {(customer_name or 'the customer')} says it never arrived. It could have "
+            "been lost or taken after delivery, or the claim may not be genuine, so a person needs to check before "
+            "anything is refunded or reshipped.",
+            sub=f"{oid} shows delivered; they say it never arrived.",
+            found="The order record says delivered. Their message says it never came.",
         ))
 
     for ticket in open_tickets:
@@ -181,6 +204,11 @@ def instruction(hits: list[RuleHit], verified: bool) -> str:
             "Call escalate_to_human before you reply. A teammate will join this chat and already has the summary, "
             "so the customer should not have to repeat themselves. Do not promise that someone will email later "
             "as the way this gets fixed."
+        )
+    if "delivered_not_received" in ids:
+        lines.append(
+            "Say what the record shows (delivered, with the date) without arguing. Don't refund, reship or promise "
+            "either. A teammate will look into it with the carrier."
         )
     if "broken_promise" in ids:
         lines.append(

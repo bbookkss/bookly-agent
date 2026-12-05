@@ -622,6 +622,7 @@ function ruleHeadline(id) {
   if (id === "repeat_contact") return "Rule fired: they're already waiting on an open request";
   if (id === "asked_for_human") return "Rule fired: they asked to talk to a person";
   if (id === "sustained_frustration") return "Rule fired: they've been frustrated more than once";
+  if (id === "delivered_not_received") return "Rule fired: it shows delivered, but they say it never came";
   if (id === "cannot_change_address") return "Rule fired: changing a shipping address needs a person";
   return "Rule fired: a person needs to step in";
 }

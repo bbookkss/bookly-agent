@@ -354,6 +354,7 @@ def _owned_order(ctx: ToolContext, order_id: str) -> dict | None:
     head = ctx.api.get_order(order_id)
     if head is None or not _owns(ctx.state, head):
         return None
+    ctx.state.order_status[order_id] = head["status"]
     return _load_order(ctx, order_id, head)
 
 
@@ -497,6 +498,7 @@ def verify_customer(ctx: ToolContext, email: str, order_id: str) -> dict:
 
     state.verified_email = email
     state.selected_order_id = order_id
+    state.order_status[order_id] = order["status"]
     if is_guest:
         state.verified_guest_order = order_id
         return {
@@ -554,6 +556,8 @@ def list_orders(ctx: ToolContext) -> dict:
     else:  # guest: only the one order they proved
         order = ctx.api.get_order(state.verified_guest_order)
         orders = [order] if order else []
+    for o in orders:
+        state.order_status[o["order_id"]] = o["status"]
     rows = [
         {
             "order_id": o["order_id"],
