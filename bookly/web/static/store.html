@@ -664,10 +664,11 @@ function renderHoodEvent(e) {
     const reused = e.from_context || [];
     if (e.ok && reused.length) {
       hoodStep("Checked context: reused " + reused.join(", ") + " from earlier in this chat", [
-        { label: "What this means", text: "These were already looked up earlier in this conversation, so the assistant used them instead of calling the systems again." },
+        { label: "What this means", text: "These were already looked up earlier in this conversation, so the assistant used them instead of calling the systems again. Code still fact-checked them against those earlier lookups." },
       ]);
     }
-    const checked = e.checked || [];
+    // Everything it mentioned was reused: the context line above already says it was checked.
+    const checked = (e.checked || []).filter((x) => !reused.includes(x));
     // A reply with no order numbers or amounts has nothing to check, so it isn't worth a line.
     if (e.ok && !checked.length) return;
     hoodStep(
