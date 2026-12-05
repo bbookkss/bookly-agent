@@ -148,6 +148,7 @@ body.hood-open .hood { display: flex; }
 .hood .step summary .sub { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
 .hood .step summary:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
 .hood .step .body { padding: 0 10px 8px; display: flex; flex-direction: column; gap: 6px; }
+.hood .hood-turn { margin: 14px 2px 6px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; color: var(--green); }
 .hood .step .readlink { display: block; margin: 0 0 6px; font-size: 13px; color: var(--green); font-weight: 500; }
 .hood .step .meaning { margin: 0 0 6px; font-size: 13px; line-height: 1.45; color: var(--ink); }
 .hood .step pre { margin: 0; max-height: 220px; overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; white-space: pre-wrap; color: var(--ink); }
@@ -626,7 +627,16 @@ function ruleHeadline(id) {
 }
 let hoodTurn = 0, hoodTurnSteps = 0;
 function renderHoodEvent(e) {
-  if (e && e.type === "turn") { hoodTurn += 1; hoodTurnSteps = 0; return; }
+  if (e && e.type === "turn") {
+    hoodTurn += 1; hoodTurnSteps = 0;
+    // A numbered marker per customer message, so the panel can be followed turn by turn.
+    const said = String(e.customer || "");
+    const mark = document.createElement("div");
+    mark.className = "hood-turn";
+    mark.textContent = "Turn " + (e.turn || hoodTurn) + (said ? "  ·  \u201C" + (said.length > 48 ? said.slice(0, 47) + "\u2026" : said) + "\u201D" : "");
+    $("hood-msgs").append(mark);
+    return;
+  }
   if (e && e.type === "reply") {
     // A turn with no lookups (asking for an email, say) would otherwise leave the panel blank.
     if (!hoodTurnSteps) hoodStep("Replied without looking anything up", [{ label: "What this means", text: "Nothing in this message needed a lookup. Order data is only read once the email and order number match the same account, and only for that account." }]);
