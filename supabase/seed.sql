@@ -3,7 +3,7 @@
 
 begin;
 
-truncate accounts.customers, accounts.email_history, accounts.password_resets, orders.orders, orders.order_items, orders.payments, orders.refunds, shipping.shipments, shipping.tracking_events, returns.returns, returns.return_items, support.tickets, support.conversations restart identity cascade;
+truncate accounts.customers, accounts.email_history, accounts.password_resets, orders.orders, orders.order_items, orders.payments, orders.refunds, shipping.shipments, shipping.destinations, shipping.tracking_events, returns.returns, returns.return_items, support.tickets, support.conversations restart identity cascade;
 
 insert into accounts.customers (customer_id, name, email, status, created_at) values
   ('CUS-001', 'Maya Chen', 'maya.chen@example.com', 'active', '2024-02-11'),
@@ -79,6 +79,20 @@ insert into shipping.shipments (shipment_id, order_id, carrier, tracking_number,
   ('SHP-4002', 'BK-4002', 'UPS', '1Z84X2W70391040012', 'in_transit', '2026-11-30', '2026-12-03', null),
   ('SHP-5001', 'BK-5001', 'UPS', '1Z84X2W70391051177', 'delivered', '2026-11-16', '2026-11-18', '2026-11-18'),
   ('SHP-7001', 'BK-7001', 'FedEx', '784512369771', 'delivered', '2026-11-20', '2026-11-24', '2026-11-24');
+
+insert into shipping.destinations (order_id, postal_code) values
+  ('BK-1001', '80302'),
+  ('BK-1002', '80302'),
+  ('BK-1003', '80302'),
+  ('BK-1004', '80302'),
+  ('BK-2001', '78701'),
+  ('BK-2002', '78701'),
+  ('BK-3001', '98101'),
+  ('BK-4001', '97205'),
+  ('BK-4002', '97205'),
+  ('BK-5001', '60614'),
+  ('BK-6001', '60601'),
+  ('BK-7001', '80205');
 
 insert into shipping.tracking_events (shipment_id, occurred_at, code, location, description) values
   ('SHP-1001', '2026-11-28T16:05:00Z', 'picked_up', 'Columbus, OH', 'Picked up by UPS'),

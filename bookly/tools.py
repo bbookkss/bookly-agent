@@ -26,10 +26,10 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Callable
 
-from bookly import policy
+from bookly import escalation, policy
 from bookly.client import BooklyClient
 from bookly.errors import ApiError
-from bookly.state import MAX_VERIFY_ATTEMPTS, ConversationState, Proposal
+from bookly.state import ConversationState, Proposal
 
 
 @dataclass
@@ -195,13 +195,68 @@ TOOL_SCHEMAS: list[dict] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "confirm_shipping_zip",
+        "description": (
+            "Confirm the ZIP code on the shipping address before you share a tracking number, a scan location, "
+            "or anything else that would let someone look the parcel up on the carrier's site. Ask the customer "
+            "to type the ZIP. Call this with exactly what they typed. On a match, call get_order or track_shipment "
+            "again. Do not guess a ZIP."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "order_id": _ORDER_ID,
+                "postal_code": {"type": "string", "description": "The ZIP the customer typed, for example 80302."},
+            },
+            "required": ["order_id", "postal_code"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "get_return_status",
+        "description": (
+            "Look up a return the verified customer already has, by its RMA number (for example RMA-5001-1). "
+            "Use this when they ask how a return is going. Someone else's return looks the same as a missing one."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "return_id": {"type": "string", "description": "Return number, for example RMA-1002-1."},
+            },
+            "required": ["return_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "send_conversation_record",
+        "description": (
+            "Email the verified customer a written record of this chat. It goes only to the email on the account, "
+            "never to an address they type, and it is linked to their support ticket. Use this when they ask for "
+            "a copy, a record, or an email of the conversation. There is no email argument."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "summary": {
+                    "type": "string",
+                    "description": "Short record of what was discussed and what happens next, with no tracking numbers.",
+                },
+            },
+            "required": ["summary"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 # Tools that touch customer data and therefore require verification.
 REQUIRES_VERIFICATION = frozenset(
     {"get_order", "list_orders", "track_shipment", "check_return_eligibility", "check_promotion",
-     "propose_action", "confirm_action"}
+     "propose_action", "confirm_action", "confirm_shipping_zip", "get_return_status",
+     "send_conversation_record"}
 )
+
+_TRACKING = re.compile(r"\b1Z[0-9A-Z]{16}\b|\b\d{20,22}\b|\b\d{12,15}\b")
 
 
 # ---------------------------------------------------------------------------
@@ -293,7 +348,49 @@ def _item_view(item: dict) -> dict:
     return view
 
 
-def _order_view(order: dict, today: date) -> dict:
+def _tracking_released(state: ConversationState, order_id: str) -> bool:
+    return order_id in state.postal_verified and not state.postal_locked
+
+
+def _hold_tracking(state: ConversationState, order_id: str, tracking_number: str | None) -> None:
+    if tracking_number and not _tracking_released(state, order_id):
+        state.zip_challenge = order_id
+
+
+def _redact(text: str, state: ConversationState) -> str:
+    """Tracking numbers stay out of anything the model will read back until the ZIP is confirmed."""
+    if state.selected_order_id and _tracking_released(state, state.selected_order_id):
+        return text
+    return _TRACKING.sub("[tracking hidden until ZIP is confirmed]", text or "")
+
+
+def _public_event(event: dict, released: bool) -> dict:
+    if released:
+        return event
+    code = event.get("code")
+    description = event.get("description") or ""
+    if code in ("delivered", "out_for_delivery"):
+        description = "Delivery update held until the shipping ZIP is confirmed."
+    return {"occurred_at": event.get("occurred_at"), "code": code, "description": description}
+
+
+def _ticket_view(ticket: dict, today: date) -> dict:
+    opened = policy.parse_date(ticket.get("created_at"))
+    age = policy.business_days_between(opened, today) if opened else 0
+    # The free-text summary is for the human. It can contain a tracking number from an earlier handoff.
+    return {
+        "ticket_id": ticket["ticket_id"],
+        "order_id": ticket.get("order_id"),
+        "status": ticket["status"],
+        "priority": ticket["priority"],
+        "created_at": ticket["created_at"],
+        "subject": ticket["subject"],
+        "business_days_open": age,
+        "follow_up_overdue": age >= policy.SETTINGS.follow_up_sla_business_days,
+    }
+
+
+def _order_view(order: dict, today: date, release: bool = False) -> dict:
     delivered = policy.parse_date(order.get("delivered_at"))
     deadline = policy.return_deadline(order)
     cancel = policy.check_cancellation(order)
@@ -305,7 +402,7 @@ def _order_view(order: dict, today: date) -> dict:
         "estimated_delivery": order["estimated_delivery"],
         "delivered_at": order["delivered_at"],
         "carrier": order["carrier"],
-        "tracking_number": order["tracking_number"],
+        "tracking_number": order["tracking_number"] if release else None,
         "items": [_item_view(i) for i in order["items"]],
         "shipping": policy.money(order["shipping_cents"]),
         "total": policy.money(policy.order_total_cents(order)),
@@ -319,6 +416,13 @@ def _order_view(order: dict, today: date) -> dict:
             "cancellable": cancel.cancellable,
         },
     }
+    if order.get("tracking_number") and not release:
+        view["tracking_withheld"] = True
+        view["tracking_note"] = (
+            "Tracking number and delivery locations are hidden until the customer confirms the shipping ZIP. "
+            "Ask them to type it (a ZIP box is on screen), then call confirm_shipping_zip. "
+            "You can still share status, carrier, and dates."
+        )
     return view
 
 
@@ -353,12 +457,14 @@ def verify_customer(ctx: ToolContext, email: str, order_id: str) -> dict:
     is_guest = bool(order and not customer and order["customer_id"] is None and order["email_at_purchase"] == email)
     if not (is_owner or is_guest):
         state.failed_verifications += 1
-        remaining = MAX_VERIFY_ATTEMPTS - state.failed_verifications
+        remaining = policy.SETTINGS.verify_attempts - state.failed_verifications
         # Same message whether the order is missing or the email is wrong: no hint about which.
         return _err(
             "VERIFICATION_FAILED",
             "That email and order number don't match our records. "
-            f"{remaining} attempt(s) left. Ask the customer to check both values.",
+            f"{remaining} attempt(s) left before this chat locks. "
+            "Ask the customer to check both values. Do not tell them how many attempts are left, "
+            "and do not say which of the two was wrong.",
         )
 
     state.verified_email = email
@@ -390,8 +496,15 @@ def verify_customer(ctx: ToolContext, email: str, order_id: str) -> dict:
             f"{_mask_email(customer['email'])}; mention that confirmations and labels go there."
         )
     open_tickets = [t for t in ctx.api.list_tickets(customer["customer_id"]) if t["status"] == "open"]
+    state.open_tickets = open_tickets
     if open_tickets:
-        result["open_tickets"] = open_tickets
+        # Subject and age only. The stored summary can carry a tracking number from an earlier handoff,
+        # and an unrelated ticket should not be recited back unprompted.
+        result["open_tickets"] = [_ticket_view(t, ctx.today) for t in open_tickets]
+        result["ticket_note"] = (
+            "Mention an open ticket only when it is about the order and the problem the customer just raised. "
+            "Do not bring up other orders or other requests."
+        )
     return result
 
 
@@ -400,7 +513,9 @@ def get_order(ctx: ToolContext, order_id: str) -> dict:
     if order is None:
         return _ORDER_NOT_FOUND
     ctx.state.selected_order_id = order["order_id"]
-    return {"ok": True, "order": _order_view(order, ctx.today)}
+    release = _tracking_released(ctx.state, order["order_id"])
+    _hold_tracking(ctx.state, order["order_id"], order.get("tracking_number"))
+    return {"ok": True, "order": _order_view(order, ctx.today, release)}
 
 
 def list_orders(ctx: ToolContext) -> dict:
@@ -438,23 +553,33 @@ def track_shipment(ctx: ToolContext, order_id: str) -> dict:
             "message": "This order has not shipped yet, so there is no tracking.",
         }
     dated = {**order, "estimated_delivery": shipment["estimated_delivery"], "delivered_at": shipment["delivered_at"]}
-    return {
+    release = _tracking_released(ctx.state, order["order_id"])
+    _hold_tracking(ctx.state, order["order_id"], shipment.get("tracking_number"))
+    events = [_public_event(e, release) for e in shipment["events"][:10]]
+    result = {
         "ok": True,
         "order_id": order["order_id"],
         "shipped": True,
         "carrier": shipment["carrier"],
-        "tracking_number": shipment["tracking_number"],
+        "tracking_number": shipment["tracking_number"] if release else None,
         "status": shipment["status"],
         "estimated_delivery": shipment["estimated_delivery"],
         "delivered_at": shipment["delivered_at"],
-        "latest_event": shipment["events"][0] if shipment["events"] else None,
-        "events": shipment["events"][:10],
+        "latest_event": events[0] if events else None,
+        "events": events,
         "computed": {
             "today": ctx.today.isoformat(),
             "business_days_late": policy.business_days_late(dated, ctx.today),
             "significantly_late": policy.is_significantly_late(dated, ctx.today),
         },
     }
+    if not release:
+        result["tracking_withheld"] = True
+        result["tracking_note"] = (
+            "Tracking number and scan locations are hidden until the customer confirms the shipping ZIP. "
+            "Ask them to type it, then call confirm_shipping_zip. Status, carrier, and dates are fine to share."
+        )
+    return result
 
 
 def check_return_eligibility(ctx: ToolContext, order_id: str, skus: list[str]) -> dict:
@@ -668,22 +793,199 @@ def send_password_reset(ctx: ToolContext, email: str) -> dict:
     return dict(PASSWORD_RESET_RESPONSE)
 
 
+def _email_on_file(ctx: ToolContext) -> str | None:
+    state = ctx.state
+    if state.verified_customer_id:
+        customer = ctx.api.get_customer(state.verified_customer_id)
+        return customer["email"] if customer else None
+    if state.verified_guest_order:
+        order = ctx.api.get_order(state.verified_guest_order)
+        return order["email_at_purchase"] if order else None
+    return None
+
+
+def confirm_shipping_zip(ctx: ToolContext, order_id: str, postal_code: str) -> dict:
+    state = ctx.state
+    if state.postal_locked:
+        return _err(
+            "POSTAL_LOCKED",
+            "Too many wrong ZIP codes. Do not try again and do not share a tracking number. "
+            "Offer to escalate to a person.",
+        )
+    order_id = normalize_order_id(order_id)
+    head = ctx.api.get_order(order_id)
+    if head is None or not _owns(state, head):
+        return _ORDER_NOT_FOUND
+    try:
+        checked = ctx.api.confirm_postal(order_id, postal_code)
+    except ApiError as e:
+        if e.status == 404:
+            return _err("NO_DESTINATION", "No shipping ZIP is on file for that order. Offer to escalate.")
+        raise
+    if checked["match"]:
+        if order_id not in state.postal_verified:
+            state.postal_verified.append(order_id)
+        if state.zip_challenge == order_id:
+            state.zip_challenge = None
+        return {
+            "ok": True,
+            "order_id": order_id,
+            "postal_confirmed": True,
+            "next_step": (
+                "The ZIP matches. Call get_order or track_shipment again. "
+                "You may now share the tracking number and scan locations for this order."
+            ),
+        }
+    state.failed_postal += 1
+    if state.failed_postal >= policy.SETTINGS.postal_attempts:
+        state.postal_locked = True
+        state.zip_challenge = None
+        return _err(
+            "POSTAL_LOCKED",
+            "Too many wrong ZIP codes. Do not try again and do not share a tracking number. "
+            "Offer to escalate to a person.",
+        )
+    return _err(
+        "POSTAL_MISMATCH",
+        "That ZIP doesn't match the shipping address on the order. "
+        "Ask the customer to check the ZIP from their confirmation. "
+        "Do not say how many tries are left, and do not share a tracking number.",
+    )
+
+
+def _normalize_return_id(value: str) -> str:
+    v = (value or "").strip().upper().replace(" ", "")
+    m = re.fullmatch(r"(?:RMA-?)?(\d+)-(\d+)", v)
+    return f"RMA-{m.group(1)}-{m.group(2)}" if m else v
+
+
+def get_return_status(ctx: ToolContext, return_id: str) -> dict:
+    return_id = _normalize_return_id(return_id)
+    record = ctx.api.get_return(return_id)
+    # Missing and someone else's return look the same.
+    if record is None:
+        return _err(
+            "RETURN_NOT_FOUND",
+            "No return with that number on this customer's account. Ask them to check the return number.",
+        )
+    order = _owned_order(ctx, record["order_id"])
+    if order is None:
+        return _err(
+            "RETURN_NOT_FOUND",
+            "No return with that number on this customer's account. Ask them to check the return number.",
+        )
+    titles = {i["sku"]: i["title"] for i in order["items"]}
+    prices = {i["sku"]: policy.line_total_cents(i) for i in order["items"]}
+    items = [
+        {"sku": i["sku"], "title": titles.get(i["sku"]), "qty": i["qty"], "refund": policy.money(prices.get(i["sku"], 0))}
+        for i in record["items"]
+    ]
+    detail = {
+        "authorized": "Return authorized. The prepaid label was emailed. We're waiting for the package.",
+        "received": "We have the package."
+        + (f" It arrived on {record['received_at']}." if record.get("received_at") else ""),
+        "refunded": "The refund has been issued to the original payment method.",
+    }.get(record["status"], record["status"])
+    ctx.state.selected_order_id = order["order_id"]
+    return {
+        "ok": True,
+        "return_id": record["return_id"],
+        "order_id": order["order_id"],
+        "status": record["status"],
+        "status_detail": detail,
+        "created_at": record["created_at"],
+        "received_at": record.get("received_at"),
+        "items": items,
+        "refund": policy.money(sum(prices.get(i["sku"], 0) for i in record["items"])),
+        "refund_timeline": policy.SETTINGS.return_refund_timeline,
+    }
+
+
+def send_conversation_record(ctx: ToolContext, summary: str) -> dict:
+    state = ctx.state
+    already = next((m for m in state.outbox if m["type"] == "conversation_record"), None)
+    if already:
+        return {
+            "ok": True,
+            "already_sent": True,
+            "ticket_id": already.get("ticket_id"),
+            "message": (
+                f"A record was already sent to the email on the account, linked to {already.get('ticket_id')}. "
+                "Tell the customer that. Do not ask which address to use."
+            ),
+        }
+    to = _email_on_file(ctx)
+    if not to:
+        return _err("NOT_VERIFIED", "Verify the customer first. The record only goes to the email on the account.")
+    safe = _redact(summary or "", state)
+    body = escalation.context_summary(state, safe)
+    has_open = any(
+        t.get("status") == "open" and t.get("order_id") == state.selected_order_id for t in state.open_tickets
+    ) or bool(state.escalations)
+    ticket = ctx.api.create_ticket(
+        customer_id=state.verified_customer_id,
+        order_id=state.selected_order_id,
+        priority="normal",
+        subject="Conversation record",
+        summary=body,
+        status="open" if has_open else "closed",
+    )
+    state.outbox.append({
+        "to": to,
+        "type": "conversation_record",
+        "ticket_id": ticket["ticket_id"],
+        "turn": state.turn,
+    })
+    return {
+        "ok": True,
+        "sent": True,
+        "ticket_id": ticket["ticket_id"],
+        "message": (
+            f"Sent a written record to the email on the account ({_mask_email(to)}), "
+            f"linked to ticket {ticket['ticket_id']}. "
+            "Do not ask which email to use, and do not repeat a tracking number unless the shipping ZIP is confirmed."
+        ),
+    }
+
+
 def escalate_to_human(ctx: ToolContext, reason: str, summary: str) -> dict:
     state = ctx.state
+    summary = escalation.context_summary(state, _redact(summary, state))
     ticket = ctx.api.create_ticket(
         customer_id=state.verified_customer_id,
         order_id=state.selected_order_id if state.is_verified else None,
-        priority="high" if state.verification_locked else "normal",
+        priority="high" if state.verification_locked or state.fired_rules else "normal",
         subject=reason,
         summary=summary,
     )
-    state.escalations.append(
-        {"ticket_id": ticket["ticket_id"], "reason": reason, "summary": summary, "turn": state.turn}
-    )
+    rules = [{"id": r["id"], "why": r["why"]} for r in state.fired_rules]
+    state.escalations.append({
+        "ticket_id": ticket["ticket_id"],
+        "reason": reason,
+        "summary": summary,
+        "turn": state.turn,
+        "rules": rules,
+    })
+    state.pending_rules.clear()
+    if not state.handoff or state.handoff.get("status") != "active":
+        state.handoff = {
+            "status": "waiting",
+            "ticket_id": ticket["ticket_id"],
+            "rules": rules,
+            "summary": summary,
+            "agent_name": None,
+        }
     result = {
         "ok": True,
         "ticket_id": ticket["ticket_id"],
-        "message": "Handed off to the Bookly support team. A person will reply by email within 1 business day.",
+        "rules": rules,
+        "context_summary": summary,
+        "message": (
+            "A teammate will join this chat and can already see the summary. "
+            "Tell the customer that, in plain words. Do not say a later email is how this gets fixed. "
+            "If they want a copy, call send_conversation_record. "
+            "If they want an address to write to, use the support email from the knowledge base."
+        ),
     }
     if ticket["existing"]:
         result["note"] = "Added to the customer's existing open ticket instead of opening a second one."
@@ -705,6 +1007,9 @@ HANDLERS: dict[str, Callable[..., dict]] = {
     "confirm_action": confirm_action,
     "send_password_reset": send_password_reset,
     "escalate_to_human": escalate_to_human,
+    "confirm_shipping_zip": confirm_shipping_zip,
+    "get_return_status": get_return_status,
+    "send_conversation_record": send_conversation_record,
 }
 
 _REQUIRED_ARGS = {s["name"]: s["input_schema"].get("required", []) for s in TOOL_SCHEMAS}

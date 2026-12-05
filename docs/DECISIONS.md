@@ -72,9 +72,13 @@ All four knowledge docs are loaded into the system prompt on every request, with
 | Embedding search | Paraphrases and fuzzy questions | Exact identifiers, negation ("which items can't I return"), a relevant chunk ranking 4th of the top 3 | Same problem: a new failure mode for coverage we already have |
 | Hybrid (BM25 + embeddings + reranker) | Large, varied help centers | More moving parts to tune and evaluate | The right answer at hundreds of articles, not four |
 
-Every request pays for the full knowledge base in input tokens, mostly at the cached rate, and this does not scale to a large help center.
+Every request pays for the full knowledge base in input tokens, mostly at the cached rate. That's the right trade while the docs are this short. It does not scale to a large help center, and I don't want to discover that by shipping retrieval and hoping.
 
-Retrieval exists to solve a problem we don't have yet. Every retrieval step can miss the right passage, and then the model answers confidently from the wrong one. With the full docs in the prompt, if the answer is in there, the model can see it. The switch point is measurable: when the knowledge base stops fitting comfortably in the cached prompt, or when cost per conversation matters more than recall, move to hybrid retrieval and build a retrieval eval first (question, expected section). Measure the switch. Don't assume it.
+I'd switch when one of two things is true. The knowledge no longer fits cheaply in the prompt, which I expect around a few hundred articles, not four. Or the per-turn token cost or the latency crosses a budget I've written down. I don't have that budget yet. I'd set it from a week of real traffic, not from a guess, and I'd switch when we cross it rather than when retrieval starts to sound tidy.
+
+How I'd build it. I'd chunk on the same sections the agent already cites (`Returns and refunds > Return window`, and the rest), so a citation means the same thing before and after. Search would be hybrid: keyword plus a vector index, using pgvector in the Supabase project we already have. The policy numbers stay in `policy.toml` and are filled into the docs by code. They are never retrieved. A search index that can hand back a stale "30 days" is worse than no search.
+
+How I'd measure it. I'd write the eval before any retrieval code. A gold set of customer questions, each mapped to the section that answers it, seeded from the graded breadth scenarios in `scripts/eval_breadth.py`. For each question I'd score two things: whether the right section comes back in the top k, and whether the citation on the final reply is the right one. Today's setup, loading every doc, is the baseline. Retrieval has to match that baseline on the gold set before it ships. If it misses a section the full prompt gets right, it isn't ready.
 
 ## 7. A hand-written loop on the Messages API
 

@@ -111,7 +111,15 @@ The shipment for an order, with its tracking history.
                     "location": "Memphis, TN", "description": "Departed USPS regional facility" } ] }
 404 SHIPMENT_NOT_FOUND     (order hasn't shipped yet)
 ```
-Events are newest first, so "where is it right now" is `events[0]`.
+Events are newest first, so "where is it right now" is `events[0]`. The API returns the tracking number and the locations. The tool strips both until the customer confirms the ZIP.
+
+### `POST /shipping/orders/{order_id}/confirm-postal`
+```json
+body { "postal_code": "80302" }
+200 { "match": true }
+404 DESTINATION_NOT_FOUND
+```
+A wrong ZIP is `match: false`, not a 404. The stored ZIP is never in the response.
 
 ---
 
@@ -121,6 +129,15 @@ Events are newest first, so "where is it right now" is `events[0]`.
 ```json
 200 { "returns": [ { "return_id": "RMA-5001-1", "status": "refunded", "created_at": "2026-11-21",
                      "items": [ { "sku": "HC-WLD-15", "qty": 1 } ] } ] }
+```
+
+### `GET /returns/{return_id}`
+One return, including which order it belongs to. The tool treats a missing return and someone else's return the same.
+```json
+200 { "return_id": "RMA-5001-1", "order_id": "BK-5001", "status": "refunded",
+      "reason": "Gift duplicate", "created_at": "2026-11-21", "received_at": "2026-11-26",
+      "items": [ { "sku": "HC-WLD-15", "qty": 1 } ] }
+404 RETURN_NOT_FOUND
 ```
 
 ### `POST /returns`
@@ -183,5 +200,8 @@ from the verified customer.
 | `propose_action(...)` | none (writes nothing; the proposal lives in the conversation) |
 | `confirm_action(proposal_id)` | `POST /returns`, `POST /orders/{id}/cancel`, or `POST /orders/{id}/promotions` |
 | `send_password_reset(email)` | `GET /accounts/customers/lookup`, `POST .../password-resets` |
+| `confirm_shipping_zip(order_id, postal_code)` | `POST /shipping/orders/{id}/confirm-postal` |
+| `get_return_status(return_id)` | `GET /returns/{return_id}`, then the order, to confirm it's theirs |
+| `send_conversation_record(summary)` | the customer's current email, then `POST /support/tickets` (no email argument) |
 | `escalate_to_human(reason, summary)` | `POST /support/tickets` |
 | *(start of a verified conversation)* | `GET /support/tickets?customer_id=`, so the agent knows about ESC-1042 before Jordan explains |

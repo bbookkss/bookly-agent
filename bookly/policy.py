@@ -26,6 +26,12 @@ class PolicyConfigError(ValueError):
     pass
 
 
+def _phrases(name: str, value) -> tuple[str, ...]:
+    if not isinstance(value, list) or not value or not all(isinstance(x, str) and x.strip() for x in value):
+        raise PolicyConfigError(f"{name} must be a non-empty list of phrases")
+    return tuple(x.strip().lower() for x in value)
+
+
 @dataclass(frozen=True)
 class PolicySettings:
     return_window_days: int
@@ -39,6 +45,13 @@ class PolicySettings:
     promo_ends_on: date
     promo_minimum_order_cents: int
     promo_apply_within_days: int
+    support_email: str
+    follow_up_sla_business_days: int
+    verify_attempts: int
+    postal_attempts: int
+    frustration_turns: int
+    ask_for_human: tuple[str, ...]
+    frustration_phrases: tuple[str, ...]
 
     @classmethod
     def from_dict(cls, raw: dict) -> "PolicySettings":
@@ -56,6 +69,13 @@ class PolicySettings:
                 promo_ends_on=raw["promotion"]["ends_on"],
                 promo_minimum_order_cents=round(raw["promotion"]["minimum_order_dollars"] * 100),
                 promo_apply_within_days=raw["promotion"]["apply_within_days"],
+                support_email=str(raw["support"]["email"]).strip(),
+                follow_up_sla_business_days=raw["support"]["follow_up_sla_business_days"],
+                verify_attempts=raw["escalation"]["verify_attempts"],
+                postal_attempts=raw["escalation"]["postal_attempts"],
+                frustration_turns=raw["escalation"]["frustration_turns"],
+                ask_for_human=_phrases("escalation.ask_for_human", raw["escalation"]["ask_for_human"]),
+                frustration_phrases=_phrases("escalation.frustration", raw["escalation"]["frustration"]),
             )
         except KeyError as e:
             raise PolicyConfigError(f"policy.toml is missing setting {e}") from None
@@ -68,6 +88,12 @@ class PolicySettings:
         bounded_int("shipping.late_threshold_business_days", s.late_threshold_business_days, 1, 30)
         bounded_int("promotion.percent_off", s.promo_percent_off, 1, 50)
         bounded_int("promotion.apply_within_days", s.promo_apply_within_days, 0, 30)
+        bounded_int("support.follow_up_sla_business_days", s.follow_up_sla_business_days, 1, 10)
+        bounded_int("escalation.verify_attempts", s.verify_attempts, 1, 5)
+        bounded_int("escalation.postal_attempts", s.postal_attempts, 1, 5)
+        bounded_int("escalation.frustration_turns", s.frustration_turns, 1, 5)
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", s.support_email):
+            raise PolicyConfigError(f"support.email must look like an email address, got {s.support_email!r}")
         if not (isinstance(s.promo_starts_on, date) and isinstance(s.promo_ends_on, date)):
             raise PolicyConfigError("promotion.starts_on and ends_on must be dates like 2026-11-27")
         if s.promo_starts_on > s.promo_ends_on:
@@ -105,6 +131,11 @@ class PolicySettings:
             "promo_ends_on": _long_date(self.promo_ends_on),
             "promo_minimum_order": money(self.promo_minimum_order_cents).removesuffix(".00"),
             "promo_apply_within_days": str(self.promo_apply_within_days),
+            "support_email": self.support_email,
+            "follow_up_sla_business_days": str(self.follow_up_sla_business_days),
+            "verify_attempts": str(self.verify_attempts),
+            "postal_attempts": str(self.postal_attempts),
+            "frustration_turns": str(self.frustration_turns),
         }
 
 
@@ -322,3 +353,45 @@ def check_promotion(order: dict, code: str, today: date) -> PromoCheck:
 
 def _long_date(d: date) -> str:
     return f"{d.strftime('%B')} {d.day}, {d.year}"
+
+
+def reads_for_tool(name: str) -> list[dict]:
+    """policy.toml values a tool's code actually reads. The trace shows these; the model does not retrieve them."""
+    s = SETTINGS
+    rows: dict[str, list[tuple[str, object]]] = {
+        "verify_customer": [("escalation.verify_attempts", s.verify_attempts)],
+        "confirm_shipping_zip": [("escalation.postal_attempts", s.postal_attempts)],
+        "get_order": [
+            ("shipping.late_threshold_business_days", s.late_threshold_business_days),
+            ("returns.window_days", s.return_window_days),
+        ],
+        "track_shipment": [("shipping.late_threshold_business_days", s.late_threshold_business_days)],
+        "check_return_eligibility": [
+            ("returns.window_days", s.return_window_days),
+            ("returns.non_returnable_formats", ", ".join(sorted(s.non_returnable_formats)) or "none"),
+            ("returns.refund_timeline", s.return_refund_timeline),
+        ],
+        "check_promotion": [
+            ("promotion.code", s.promo_code),
+            ("promotion.percent_off", s.promo_percent_off),
+            ("promotion.starts_on", s.promo_starts_on.isoformat()),
+            ("promotion.ends_on", s.promo_ends_on.isoformat()),
+            ("promotion.minimum_order_dollars", s.promo_minimum_order_cents // 100),
+            ("promotion.apply_within_days", s.promo_apply_within_days),
+        ],
+        "propose_action": [
+            ("returns.refund_timeline", s.return_refund_timeline),
+            ("cancellations.refund_timeline", s.cancel_refund_timeline),
+        ],
+        "confirm_action": [
+            ("returns.refund_timeline", s.return_refund_timeline),
+            ("cancellations.refund_timeline", s.cancel_refund_timeline),
+        ],
+        "get_return_status": [("returns.refund_timeline", s.return_refund_timeline)],
+        "escalate_to_human": [
+            ("support.follow_up_sla_business_days", s.follow_up_sla_business_days),
+            ("support.email", s.support_email),
+        ],
+        "send_conversation_record": [("support.email", s.support_email)],
+    }
+    return [{"key": k, "value": v} for k, v in rows.get(name, [])]

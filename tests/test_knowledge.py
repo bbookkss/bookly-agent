@@ -43,6 +43,7 @@ def test_enforced_values_are_not_hard_coded_in_source():
         rf"\b{s.late_threshold_business_days}\s+or\s+more\s+business\s+days\b",
         re.escape(s.return_refund_timeline),
         re.escape(s.cancel_refund_timeline),
+        re.escape(s.support_email),
     ]
     for folder in (KNOWLEDGE_DIR, PROCEDURES_DIR):
         for f in folder.glob("*.md"):

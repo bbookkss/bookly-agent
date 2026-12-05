@@ -12,5 +12,8 @@ Refunds go to the original payment method within {{return_refund_timeline}}. Ori
 ## Start a return
 Tell support the order number and which items to return. We email a prepaid return label to the address on the account. Each return gets a return number starting with RMA to track it.
 
+## Check a return
+Give support the return number (it starts with RMA) and the email on the account. Support can say whether the return is authorized, received, or refunded, and when a refund goes out.
+
 ## Cancel an order
 Orders can be cancelled until they ship. A cancelled order gets a full refund, including shipping, within {{cancel_refund_timeline}}. Once an order has shipped it can't be cancelled, but it can be returned after it arrives.

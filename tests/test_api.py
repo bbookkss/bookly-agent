@@ -33,4 +33,4 @@ def test_docs_list_every_system():
     spec = client().get("/openapi.json").json()
     tags = {tag for path in spec["paths"].values() for op in path.values() for tag in op.get("tags", [])}
     assert tags == {"accounts", "orders", "shipping", "returns", "support"}
-    assert len([op for path in spec["paths"].values() for op in path]) == 13
+    assert len([op for path in spec["paths"].values() for op in path]) == 15

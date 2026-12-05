@@ -17,18 +17,31 @@ valid and is required for thinking blocks to be passed back.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Callable, Protocol
 
 import anthropic
 
-from bookly import config, grounding, limits
+from bookly import config, escalation, grounding, limits, policy
 from bookly.knowledge import load_knowledge
 from bookly.prompt import build_system_prompt
 from bookly.state import ConversationState
 from bookly.client import BooklyClient
 from bookly.tools import TOOL_SCHEMAS, ToolContext, run_tool
+
+_CITE = re.compile(r"\(Source:\s*([^,)]+?)\s*,\s*([^)]+?)\s*\)")
+_ZIP = re.compile(r"\b(\d{5})(?:-\d{4})?\b")
+_RECORD = re.compile(
+    r"\b(email me|e-mail me|send me (a |an )?(copy|record|summary)|written record|"
+    r"email (me )?(a )?(record|copy|summary)|email (me )?this)\b",
+    re.IGNORECASE,
+)
+HOLDING = (
+    "A Bookly teammate has this chat and can see what we already covered, so you don't need to repeat it. "
+    "You can keep typing here."
+)
 
 # Models that accept the server-side refusal fallback. Others get the plain request.
 _FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2"}
@@ -136,6 +149,20 @@ class Agent:
         self._append_user([{"type": "text", "text": text}])
         self._sources.append(text)
 
+        if self.state.bot_paused:
+            sent = self._maybe_record(text, trace)
+            return self._paused(trace, done, sent)
+
+        if any(p in text.lower() for p in policy.SETTINGS.frustration_phrases):
+            self.state.frustration_score += 1
+        notes = self._automatic(text, trace)
+        fresh = self._sync_rules(text, trace)
+        note = self._rule_note(fresh)
+        if note:
+            notes.append(note)
+        if notes:
+            self.messages.append({"role": "system", "content": "\n\n".join(notes)})
+
         revised = False
         for call_no in range(1, limits.MAX_MODEL_CALLS_PER_TURN + 1):
             try:
@@ -165,6 +192,10 @@ class Agent:
                 results = [self._run_tool(t, trace) for t in tool_uses]
                 # All results go back in ONE user message, so Claude keeps making parallel calls.
                 self.messages.append({"role": "user", "content": results})
+                fresh = self._sync_rules(text, trace)
+                note = self._rule_note(fresh)
+                if note:
+                    self.messages.append({"role": "system", "content": note})
                 continue
 
             if response.stop_reason == "max_tokens" or not said:
@@ -176,6 +207,19 @@ class Agent:
             check = grounding.check(said, self._sources)
             trace.append({"type": "grounding", **check.to_dict(), "revision": revised})
             if check.ok:
+                cites = [{"doc": d.strip(), "section": s.strip()} for d, s in _CITE.findall(said)]
+                if cites:
+                    trace.append({
+                        "type": "knowledge",
+                        "loaded": "full",
+                        "citations": cites,
+                        "note": "The knowledge docs are already in the prompt in full. This is the section the reply cited. Nothing was retrieved.",
+                    })
+                if self._needs_force(trace):
+                    self._force_escalate(trace, text)
+                    reply = self._handoff_line()
+                    self.messages.append({"role": "assistant", "content": [{"type": "text", "text": reply}]})
+                    return done(reply)
                 self.messages.append({"role": "assistant", "content": response.content})
                 return done(said)
             if revised:
@@ -186,17 +230,171 @@ class Agent:
             # Drop the draft (never shown, never stored) and ask for a revision. The note goes in as a
             # mid-conversation system message: operator authority, and it doesn't touch the cached prefix.
             revised = True
-            self.messages.append({
-                "role": "system",
-                "content": (
-                    f"Automated check: your draft reply mentioned {check.describe()}, which does not appear in any "
-                    "tool result, the knowledge base, or the customer's messages. The customer has not seen the "
-                    "draft. Write the reply again using only facts from those sources."
-                ),
-            })
+            note = (
+                f"Automated check: your draft reply mentioned {check.describe()}, which does not appear in any "
+                "tool result, the knowledge base, or the customer's messages. The customer has not seen the "
+                "draft. Write the reply again using only facts from those sources."
+            )
+            # A rule note may already be the last message. Two system messages in a row are rejected.
+            if self.messages and self.messages[-1]["role"] == "system":
+                self.messages[-1]["content"] += "\n\n" + note
+            else:
+                self.messages.append({"role": "system", "content": note})
 
         trace.append({"type": "error", "where": "loop", "error": "model call cap reached"})
         return done(REPLY_STUCK)
+
+    def _paused(self, trace: list[dict], done, record: dict | None = None) -> TurnResult:
+        """The model stays out once a handoff is waiting, and once a person has joined."""
+        status = self.state.handoff.get("status")
+        record_line = ""
+        if record and record.get("ok"):
+            record_line = " I sent a written record to the email on your account."
+        if status == "active":
+            reply = record_line.strip()
+            quiet = record_line.strip() or "(A teammate has this chat. Stay quiet.)"
+        elif not self.state.handoff.get("holding_sent"):
+            self.state.handoff["holding_sent"] = True
+            reply = HOLDING + record_line
+            quiet = reply
+        else:
+            reply = record_line.strip()
+            quiet = record_line.strip() or "(Still waiting for the teammate. Stay quiet.)"
+        self.messages.append({"role": "assistant", "content": [{"type": "text", "text": quiet}]})
+        trace.append({
+            "type": "handoff",
+            "status": status,
+            "agent_name": self.state.handoff.get("agent_name"),
+            "note": "A teammate has this chat, so the assistant stayed quiet." if status == "active"
+            else "The chat is waiting for a teammate, so the assistant stayed quiet.",
+        })
+        trace.append({"type": "reply", "text": reply})
+        return TurnResult(reply=reply, trace=trace, state=self.state.to_dict(), usage={
+            "input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "model_calls": 0,
+        })
+
+    def _automatic(self, text: str, trace: list[dict]) -> list[str]:
+        """ZIP confirmation and the chat record are tools. Run them when the customer's message is the input."""
+        notes = []
+        order_id = self.state.zip_challenge
+        if (
+            not order_id
+            and self.state.selected_order_id
+            and self.state.selected_order_id not in self.state.postal_verified
+            and re.fullmatch(r"\d{5}", text.strip())
+        ):
+            order_id = self.state.selected_order_id
+        if order_id and not self.state.postal_locked:
+            found = _ZIP.search(text)
+            if found:
+                result = self._invoke(
+                    "confirm_shipping_zip",
+                    {"order_id": order_id, "postal_code": found.group(1)},
+                    trace,
+                )
+                notes.append("Shipping ZIP check (run by code from the ZIP they typed): " + json.dumps(result))
+        record = self._maybe_record(text, trace)
+        if record is not None:
+            notes.append("Conversation record (sent only to the email on the account): " + json.dumps(record))
+        return notes
+
+    def _maybe_record(self, text: str, trace: list[dict]) -> dict | None:
+        if (
+            self.state.is_verified
+            and _RECORD.search(text)
+            and not any(m.get("type") == "conversation_record" for m in self.state.outbox)
+        ):
+            return self._invoke(
+                "send_conversation_record",
+                {"summary": "The customer asked for a written record of this chat."},
+                trace,
+            )
+        return None
+
+    def _sync_rules(self, text: str, trace: list[dict]) -> list[escalation.RuleHit]:
+        created = {e["ticket_id"] for e in self.state.escalations}
+        hits = escalation.evaluate(
+            text,
+            self.today,
+            selected_order_id=self.state.selected_order_id,
+            open_tickets=self.state.open_tickets,
+            frustration_score=self.state.frustration_score,
+            created_here=created,
+        )
+        known = {r["id"] for r in self.state.fired_rules}
+        pending = {r["id"] for r in self.state.pending_rules}
+        fresh = []
+        for hit in hits:
+            if hit.id not in known:
+                self.state.fired_rules.append({"id": hit.id, "why": hit.why, "turn": self.state.turn})
+                trace.append({"type": "escalation_rule", "id": hit.id, "why": hit.why})
+                fresh.append(hit)
+            if hit.id not in pending and not self.state.handoff:
+                self.state.pending_rules.append({"id": hit.id, "why": hit.why})
+                pending.add(hit.id)
+        return fresh
+
+    def _rule_note(self, fresh: list[escalation.RuleHit]) -> str | None:
+        if not fresh and not (self.state.pending_rules and not self.state.handoff):
+            return None
+        # Only nag about rules that just fired. Pending ones from earlier turns are still forced at the end.
+        if not fresh:
+            return None
+        return escalation.instruction(fresh, self.state.is_verified)
+
+    def _needs_force(self, trace: list[dict]) -> bool:
+        if self.state.handoff or not self.state.pending_rules:
+            return False
+        if any(e.get("type") == "tool_call" and e.get("name") == "escalate_to_human" and e.get("ok") for e in trace):
+            return False
+        ids = {r["id"] for r in self.state.pending_rules}
+        if self.state.is_verified or self.state.verification_locked:
+            return True
+        return bool(ids & escalation.NO_IDENTITY_NEEDED)
+
+    def _force_escalate(self, trace: list[dict], text: str) -> None:
+        rules = "; ".join(r["id"] for r in self.state.pending_rules)
+        self._invoke(
+            "escalate_to_human",
+            {
+                "reason": rules or "escalation rule",
+                "summary": f"Handed off because a rule fired ({rules}). The customer said: {text[:500]}",
+            },
+            trace,
+        )
+
+    def _handoff_line(self) -> str:
+        ticket = (self.state.handoff or {}).get("ticket_id")
+        when = ""
+        for rule in self.state.fired_rules:
+            if rule["id"] != "broken_promise":
+                continue
+            found = re.search(r"(\d{4})-(\d{2})-(\d{2})", rule.get("why") or "")
+            if found:
+                month = (
+                    "January", "February", "March", "April", "May", "June",
+                    "July", "August", "September", "October", "November", "December",
+                )[int(found.group(2)) - 1]
+                when = f" from {month} {int(found.group(3))}"
+        ref = f" It's on {ticket}{when}." if ticket else ""
+        return (
+            "I'm bringing a teammate into this chat now. They can see the conversation, so you won't have to "
+            f"repeat it.{ref} You can keep typing here."
+        )
+
+    def _invoke(self, name: str, args: dict, trace: list[dict]) -> dict:
+        first_call = len(self.api.calls)
+        result = run_tool(self._ctx, name, args)
+        self._sources.append(json.dumps(result, sort_keys=True)[: limits.MAX_TOOL_RESULT_CHARS])
+        event = {
+            "type": "tool_call", "name": name, "input": args, "ok": bool(result.get("ok")), "result": result,
+            "api_calls": self.api.calls[first_call:],
+        }
+        reads = policy.reads_for_tool(name)
+        if reads:
+            event["policy"] = reads
+        trace.append(event)
+        return result
 
     def _run_tool(self, tool_use: Any, trace: list[dict]) -> dict:
         args = tool_use.input if isinstance(tool_use.input, dict) else {}
@@ -209,11 +407,15 @@ class Agent:
         payload = json.dumps(result, sort_keys=True)[: limits.MAX_TOOL_RESULT_CHARS]
         self._sources.append(payload)
         ok = bool(result.get("ok"))
-        trace.append({
+        event = {
             "type": "tool_call", "name": tool_use.name, "input": args, "ok": ok, "result": result,
             # The HTTP requests this tool made to the Bookly API, for the under-the-hood view.
             "api_calls": self.api.calls[first_call:],
-        })
+        }
+        reads = policy.reads_for_tool(tool_use.name)
+        if reads:
+            event["policy"] = reads
+        trace.append(event)
         block = {"type": "tool_result", "tool_use_id": tool_use.id, "content": payload}
         if not ok:
             block["is_error"] = True

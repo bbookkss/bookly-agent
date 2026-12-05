@@ -33,7 +33,7 @@ The documents the agent answers policy questions from: `bookly/knowledge/*.md`. 
 
 ## RAG (retrieval-augmented generation)
 
-Searching the knowledge base for the few relevant passages and putting only those in the prompt. You need it when the knowledge base is too big to send whole. This agent doesn't use it yet. The docs are small. Decision 6 in `DECISIONS.md` is the options I compared and when I'd switch.
+Searching the knowledge base for the few relevant passages and putting only those in the prompt. You need it when the knowledge base is too big to send whole. This agent doesn't use it. Decision 6 in `DECISIONS.md` is when I'd switch, how I'd build it, and why the eval comes before the retrieval code.
 
 ## Procedure
 

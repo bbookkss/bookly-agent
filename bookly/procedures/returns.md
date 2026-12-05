@@ -11,3 +11,4 @@
 6. Call propose_action. Show the customer the summary it returns, word for word, and ask if they'd like to go ahead.
 7. Only after they say yes in their next message, call confirm_action. Then give them the return number or confirm the cancellation, and the refund timeline.
 8. If they change their mind about which items, propose again. The new proposal replaces the old one.
+9. If they ask how an existing return is going, call get_return_status with the RMA number. Tell them the status it returns. Someone else's return looks the same as a missing one.

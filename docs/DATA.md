@@ -6,7 +6,7 @@ Bookly's backend is five separate systems, because that's how a real retailer's 
 |---|---|---|
 | `accounts` | customers, email_history, password_resets | Identity provider |
 | `orders` | orders, order_items, payments, refunds | Shopify |
-| `shipping` | shipments, tracking_events | UPS / USPS / FedEx APIs |
+| `shipping` | shipments, tracking_events, destinations | UPS / USPS / FedEx APIs |
 | `returns` | returns, return_items | Returns app |
 | `support` | tickets, conversations | Zendesk |
 
@@ -20,6 +20,7 @@ Cross-system IDs are not foreign keys, because separate vendors can't enforce ea
 - `bookly/backend/local.py` loads that file and joins the systems in memory. Tests and a fresh clone don't need a database.
 - `supabase/migrations/001_systems.sql` is the tables. Run it once on a new Supabase project.
 - `supabase/migrations/002_promotions.sql` allows a promotion refund and enforces one promotion per order.
+- `supabase/migrations/003_destinations.sql` adds `shipping.destinations`, one ZIP per order. It is not a street address. The confirm-postal endpoint answers match or not and does not return the ZIP.
 - `supabase/seed.sql` is generated from seed.json (`uv run python scripts/build_seed_sql.py`). Re-run it any time to reset the demo data.
 
 The agent's tools never read these files. They call the Bookly API (`bookly/api`), which is the only thing that talks to a backend. Old-email verification and guest orders are handled there. See [API.md](API.md).
