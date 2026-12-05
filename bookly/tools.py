@@ -136,7 +136,8 @@ TOOL_SCHEMAS: list[dict] = [
         "description": (
             "Prepare a return, a cancellation, or a promotion refund. Does NOT execute anything. Returns a "
             "proposal_id and a summary. The customer sees that summary in a review card, so don't repeat it: say in one "
-            "short line what you're proposing and ask them to confirm. "
+            "short line what you're proposing and ask them to confirm. A proposal stands only for their next message: if "
+            "they reply with something else, answer that and don't ask about it again; propose again if they come back to it. "
             "For action=cancel or apply_promotion, skus is ignored; pass an empty list."
         ),
         "input_schema": {
