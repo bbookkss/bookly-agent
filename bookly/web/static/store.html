@@ -148,6 +148,7 @@ body.hood-open .hood { display: flex; }
 .hood .step summary .sub { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
 .hood .step summary:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
 .hood .step .body { padding: 0 10px 8px; display: flex; flex-direction: column; gap: 6px; }
+.hood .step .meaning { margin: 0 0 6px; font-size: 13px; line-height: 1.45; color: var(--ink); }
 .hood .step pre { margin: 0; max-height: 220px; overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; white-space: pre-wrap; color: var(--ink); }
 .gate { display: flex; flex-direction: column; gap: 8px; padding: 20px; }
 .gate input { font: inherit; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; }
@@ -500,7 +501,7 @@ function pinHood() {
 function turnNode(index) { return document.querySelector('#msgs [data-turn="' + index + '"]'); }
 function hoodStep(headline, blocks, bad, sub) {
   const box = $("hood-msgs");
-  const signature = (blocks || []).map((b) => (b && (b.label ? b.label + "\n" : "") + (b.text || "")) || "").join("\n");
+  const signature = hoodTurn + "|" + (blocks || []).map((b) => (b && (b.label ? b.label + "\n" : "") + (b.text || "")) || "").join("\n");
   const last = box.lastElementChild;
   if (last && last.dataset.headline === headline && last.dataset.signature === signature) {
     const n = Number(last.dataset.count || 1) + 1;
@@ -529,6 +530,14 @@ function hoodStep(headline, blocks, bad, sub) {
   body.className = "body";
   for (const block of blocks || []) {
     if (!block || !block.text) continue;
+    if (block.label === "What this means") {
+      // The plain-English line reads as prose; the raw details below stay monospace.
+      const p = document.createElement("p");
+      p.className = "meaning";
+      p.textContent = block.text;
+      body.append(p);
+      continue;
+    }
     const pre = document.createElement("pre");
     pre.textContent = (block.label ? block.label + "\n" : "") + block.text;
     body.append(pre);
@@ -541,8 +550,27 @@ function policyDoc(name) {
   const doc = String(name || "").replace(/\.md$/i, "");
   if (/shipping/i.test(doc)) return "the shipping policy";
   if (/return/i.test(doc)) return "the returns policy";
+  if (/payment/i.test(doc)) return "the payments policy";
+  if (/account/i.test(doc)) return "the accounts policy";
   return doc || "the policy";
 }
+const TOOL_MEANING = {
+  verify_customer: "Nothing about an order is shared until the email and the order number belong to the same account. Too many misses lock the chat.",
+  get_order: "Read the order from the Orders system. Deadlines and how late it is are worked out by code, not by the assistant.",
+  list_orders: "Read this customer's orders, so the assistant can find the one they described without asking for another number.",
+  track_shipment: "Read the delivery status from the Shipping system. The tracking number and scan locations are kept from the assistant, because they can reveal a home address.",
+  check_return_eligibility: "Code applies the return rules to each book. The assistant can't override the answer.",
+  check_promotion: "Code checks the code against the promotion rules. The assistant can't approve a discount the check didn't.",
+  propose_action: "Code wrote the summary and the amount. Nothing happens unless the customer says yes in their very next message.",
+  confirm_action: "Runs only after the customer said yes to the offer in front of them. Code re-checks the order first.",
+  send_address_change_link: "Addresses are never typed or shown in chat. A secure link goes only to the email on the account.",
+  email_tracking_number: "Tracking numbers never appear in chat. This one went only to the email on the account.",
+  send_conversation_record: "The record goes only to the email on the account, never to an address typed in chat.",
+  escalate_to_human: "A teammate joins this same chat and sees a summary, so the customer doesn't have to repeat themselves.",
+  note_handoff_choice: "Notes what the customer wants for the teammate. The assistant doesn't do it itself.",
+  get_return_status: "Read from the Returns system. Someone else's return looks the same as one that doesn't exist.",
+  send_password_reset: "Says the same thing whether or not the email has an account, so no one can test which emails are customers.",
+};
 function toolHeadline(e) {
   const input = e.input || {};
   const order = input.order_id || "";
@@ -570,14 +598,14 @@ function toolHeadline(e) {
   }
   if (e.name === "send_conversation_record") return "Emailed a copy of this chat to the address on the account";
   if (e.name === "get_return_status") return "Looked up return " + (input.return_id || "");
-  if (e.name === "check_return_eligibility") return "Checked what can be returned from " + (order || "the order");
-  if (e.name === "propose_action") return "Wrote up what would happen if they say yes";
+  if (e.name === "check_return_eligibility") return "Applied the return rules to " + (order || "the order");
+  if (e.name === "propose_action") return "Wrote up the offer; nothing happens until they say yes";
   if (e.name === "confirm_action") {
     const code = (result.error || {}).code;
     if (code === "AWAITING_CUSTOMER_CONFIRMATION") return "Waited, because they haven't agreed yet";
     return e.ok ? "Did what they agreed to" : "Couldn't do that yet";
   }
-  if (e.name === "check_promotion") return "Checked the code " + (input.code || "");
+  if (e.name === "check_promotion") return "Applied the promotion rules to " + (input.code || "the code");
   if (e.name === "send_password_reset") return "Sent a password reset, or said the same thing if there's no account";
   return e.name || "Did a lookup";
 }
@@ -589,24 +617,30 @@ function ruleHeadline(id) {
   if (id === "cannot_change_address") return "Rule fired: changing a shipping address needs a person";
   return "Rule fired: a person needs to step in";
 }
+let hoodTurn = 0;
 function renderHoodEvent(e) {
-  if (!e || e.type === "turn" || e.type === "model_call" || e.type === "reply") return;
+  if (e && e.type === "turn") { hoodTurn += 1; return; }
+  if (!e || e.type === "model_call" || e.type === "reply") return;
   if (e.type === "tool_call") {
-    const blocks = [
-      { label: "Parameters", text: JSON.stringify(e.input || {}, null, 2) },
-      { label: "Output", text: JSON.stringify(e.result, null, 2) },
-    ];
-    for (const c of e.api_calls || []) blocks.push({ label: "Bookly API", text: c.method + " " + c.path + " → " + (c.status ?? "unreachable") });
-    if (e.policy && e.policy.length) blocks.push({ label: "policy.toml", text: e.policy.map((p) => p.key + " = " + p.value).join("\n") });
+    const blocks = [];
+    const meaning = TOOL_MEANING[e.name];
+    if (meaning) blocks.push({ label: "What this means", text: meaning });
+    if (e.policy && e.policy.length) blocks.push({ label: "Rules it applied (policy.toml)", text: e.policy.map((p) => p.key + " = " + p.value).join("\n") });
+    for (const c of e.api_calls || []) blocks.push({ label: "System call", text: c.method + " " + c.path + " → " + (c.status ?? "unreachable") });
+    blocks.push({ label: "Sent to the tool", text: JSON.stringify(e.input || {}, null, 2) });
+    blocks.push({ label: "What came back", text: JSON.stringify(e.result, null, 2) });
     hoodStep(toolHeadline(e), blocks, !e.ok);
     return;
   }
   if (e.type === "grounding") {
+    const checked = e.checked || [];
+    // A reply with no order numbers or amounts has nothing to check, so it isn't worth a line.
+    if (e.ok && !checked.length) return;
     hoodStep(
       e.ok
-        ? "Checked that every order number and amount in the reply came from a lookup"
-        : "Held the reply back because it mentioned something we hadn't looked up",
-      [{ text: e.ok ? "Passed." : "Flagged " + (e.unsupported || []).join(", ") }],
+        ? "Fact-checked the reply: " + checked.join(", ") + " came from the lookups"
+        : "Held the reply back: " + (e.unsupported || []).join(", ") + " didn't come from a lookup",
+      [{ label: "What this means", text: "Before a reply goes out, code compares every order number and dollar amount in it with what the systems returned. Anything the assistant didn't look up is caught here, and the reply is rewritten instead of sent." }],
       !e.ok,
     );
     return;
@@ -614,15 +648,20 @@ function renderHoodEvent(e) {
   if (e.type === "knowledge") {
     const cites = e.citations || [];
     const first = cites[0] || {};
-    const section = String(first.section || "that").toLowerCase();
     hoodStep(
-      "Read the " + section + " section of " + policyDoc(first.doc),
-      cites.map((c) => ({ label: c.doc, text: c.section })),
+      "Answered from " + policyDoc(first.doc) + " → " + (first.section || "a section"),
+      [
+        { label: "What this means", text: "Bookly's policy docs (the knowledge folder) are given to the assistant in full on every turn. Nothing is searched or retrieved. This is the section the answer came from." },
+        ...cites.slice(1).map((c) => ({ label: "Also used", text: policyDoc(c.doc) + " → " + c.section })),
+      ],
     );
     return;
   }
   if (e.type === "escalation_rule") {
-    const blocks = [{ text: e.why || "" }];
+    const blocks = [
+      { label: "What this means", text: "Code, not the assistant, decides when a person has to step in. The thresholds live in policy.toml." },
+      { label: "Why it fired", text: e.why || "" },
+    ];
     if (e.found) blocks.push({ label: "Where this came from", text: e.found });
     hoodStep(ruleHeadline(e.id), blocks, false, e.sub || "");
     return;

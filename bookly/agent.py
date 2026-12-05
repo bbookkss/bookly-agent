@@ -34,6 +34,17 @@ from bookly.tools import TOOL_SCHEMAS, ToolContext, run_tool
 _CITE = re.compile(r"\(Source:\s*([^,)]+?)\s*,\s*([^)]+?)\s*\)")
 
 
+def _citations(text: str) -> list[dict]:
+    """(Source: Returns and refunds, Return window; Payments, Where refunds go) -> one entry per section."""
+    out = []
+    for inner in re.findall(r"\(Source:\s*([^)]*)\)", text):
+        for part in inner.split(";"):
+            doc, _, section = part.partition(",")
+            if doc.strip() and section.strip():
+                out.append({"doc": doc.strip(), "section": section.strip()})
+    return out
+
+
 def _strip_citations(text: str) -> str:
     """Citations go to the under-the-hood panel, not the customer."""
     text = re.sub(r"[ \t]*\(Source:[^)]*\)\.?", "", text)
@@ -263,7 +274,7 @@ class Agent:
             check = grounding.check(said, self._sources)
             trace.append({"type": "grounding", **check.to_dict(), "revision": revised})
             if check.ok:
-                cites = [{"doc": d.strip(), "section": s.strip()} for d, s in _CITE.findall(said)]
+                cites = _citations(said)
                 if cites:
                     trace.append({
                         "type": "knowledge",

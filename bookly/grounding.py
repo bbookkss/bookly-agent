@@ -9,7 +9,7 @@ It checks IDs and money only. Tone and general accuracy would need a judge or a 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 _ID = re.compile(r"\b(?:BK|RMA|ESC)-[\dA-Z-]*\d\b", re.IGNORECASE)
 _MONEY = re.compile(r"\$\s?(\d{1,3}(?:,\d{3})*|\d+)(?:\.(\d{2}))?")
@@ -32,23 +32,26 @@ class GroundingResult:
     ok: bool
     unsupported_ids: list[str]
     unsupported_amounts: list[str]
+    checked: list[str] = field(default_factory=list)  # every order/return ID and amount the reply mentioned
 
     def describe(self) -> str:
         parts = self.unsupported_ids + self.unsupported_amounts
         return ", ".join(parts)
 
     def to_dict(self) -> dict:
-        return {"ok": self.ok, "unsupported": self.unsupported_ids + self.unsupported_amounts}
+        return {"ok": self.ok, "unsupported": self.unsupported_ids + self.unsupported_amounts, "checked": self.checked}
 
 
 def check(reply: str, sources: list[str]) -> GroundingResult:
     """sources: every text the agent was allowed to draw facts from."""
     corpus = "\n".join(sources)
     seen_ids, seen_amounts = extract_ids(corpus), extract_amounts(corpus)
-    bad_ids = sorted(extract_ids(reply) - seen_ids)
-    bad_amounts = sorted(extract_amounts(reply) - seen_amounts)
+    reply_ids, reply_amounts = extract_ids(reply), extract_amounts(reply)
+    bad_ids = sorted(reply_ids - seen_ids)
+    bad_amounts = sorted(reply_amounts - seen_amounts)
     return GroundingResult(
         ok=not bad_ids and not bad_amounts,
         unsupported_ids=bad_ids,
         unsupported_amounts=[f"${c / 100:,.2f}" for c in bad_amounts],
+        checked=sorted(reply_ids) + [f"${c / 100:,.2f}" for c in sorted(reply_amounts)],
     )
