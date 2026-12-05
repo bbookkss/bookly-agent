@@ -35,6 +35,7 @@ LABELS = {
     "send_password_reset": lambda a: "Sending a reset link…",
     "escalate_to_human": lambda a: "Bringing in our support team…",
     "send_address_change_link": lambda a: "Emailing you a secure address link…",
+    "email_tracking_number": lambda a: "Emailing you the tracking number…",
     "get_return_status": lambda a: "Checking the return…",
     "send_conversation_record": lambda a: "Emailing you a copy…",
 }

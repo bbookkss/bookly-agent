@@ -212,6 +212,20 @@ TOOL_SCHEMAS: list[dict] = [
         },
     },
     {
+        "name": "email_tracking_number",
+        "description": (
+            "Email the tracking number for a shipped order to the email on the verified customer's account. "
+            "Tracking numbers are never shown in chat, because a tracking number can reveal the delivery address. "
+            "Use this when they ask for the tracking number or a tracking link."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {"order_id": _ORDER_ID},
+            "required": ["order_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "get_return_status",
         "description": (
             "Look up a return the verified customer already has, by its RMA number (for example RMA-5001-1). "
@@ -270,7 +284,7 @@ TOOL_SCHEMAS: list[dict] = [
 # Tools that touch customer data and therefore require verification.
 REQUIRES_VERIFICATION = frozenset(
     {"get_order", "list_orders", "track_shipment", "check_return_eligibility", "check_promotion",
-     "propose_action", "confirm_action", "send_address_change_link", "get_return_status",
+     "propose_action", "confirm_action", "send_address_change_link", "email_tracking_number", "get_return_status",
      "send_conversation_record"}
 )
 
@@ -367,8 +381,9 @@ def _item_view(item: dict) -> dict:
 
 
 def _tracking_released(state: ConversationState, order_id: str) -> bool:
-    # Tracking is shared once the customer is verified and owns the order. No ZIP step.
-    return True
+    # Never in chat: a tracking number pasted into a carrier's site can reveal the delivery address,
+    # and so can scan locations. The number goes only by email (email_tracking_number).
+    return False
 
 
 def _hold_tracking(state: ConversationState, order_id: str, tracking_number: str | None) -> None:
@@ -387,7 +402,9 @@ def _public_event(event: dict, released: bool) -> dict:
     code = event.get("code")
     description = event.get("description") or ""
     if code in ("delivered", "out_for_delivery"):
-        description = "Delivery update held until the shipping ZIP is confirmed."
+        description = "Delivered" if code == "delivered" else "Out for delivery"
+    elif event.get("location"):
+        description = description.replace(event["location"], "").rstrip(" ,-")
     return {"occurred_at": event.get("occurred_at"), "code": code, "description": description}
 
 
@@ -800,6 +817,31 @@ def send_password_reset(ctx: ToolContext, email: str) -> dict:
     return dict(PASSWORD_RESET_RESPONSE)
 
 
+def email_tracking_number(ctx: ToolContext, order_id: str) -> dict:
+    """Mocked: records an email in the outbox. The tracking number itself never enters the chat."""
+    state = ctx.state
+    order = _owned_order(ctx, order_id)
+    if order is None:
+        return _ORDER_NOT_FOUND
+    state.selected_order_id = order["order_id"]
+    if not order.get("tracking_number"):
+        return _err("NO_TRACKING", f"{order['order_id']} hasn't shipped yet, so there's no tracking number. Say so.")
+    to = _email_on_file(ctx)
+    if not to:
+        return _err("NOT_VERIFIED", "Verify the customer first. Tracking only goes to the email on the account.")
+    state.outbox.append({"to": to, "type": "tracking_number", "order_id": order["order_id"], "turn": state.turn})
+    return {
+        "ok": True,
+        "sent": True,
+        "order_id": order["order_id"],
+        "sent_to": _mask_email(to),
+        "message": (
+            f"Emailed the tracking number for {order['order_id']} to the email on the account ({_mask_email(to)}). "
+            "Tell them that. Never write a tracking number in chat."
+        ),
+    }
+
+
 def send_address_change_link(ctx: ToolContext, order_id: str) -> dict:
     """Mocked: records an email in the outbox. The address itself never enters the chat."""
     state = ctx.state
@@ -1102,6 +1144,7 @@ HANDLERS: dict[str, Callable[..., dict]] = {
     "send_password_reset": send_password_reset,
     "escalate_to_human": escalate_to_human,
     "send_address_change_link": send_address_change_link,
+    "email_tracking_number": email_tracking_number,
     "get_return_status": get_return_status,
     "send_conversation_record": send_conversation_record,
     "note_handoff_choice": note_handoff_choice,

@@ -373,7 +373,9 @@ async function send(text) {
     } else if (data.reply) bubble("a", md(data.reply));
     if (data.history_length) renderedUpTo = data.history_length;
     applyLive(data);
-    if (data.state.proposals.some((p) => p.status === "pending")) chips(["Yes, go ahead", "No, change something"], send);
+    // Buttons answer only the question asked in this turn: a proposal made just now and still open.
+    const askedNow = proposal && proposal.result && proposal.result.proposal_id;
+    if (askedNow && data.state.proposals.some((p) => p.proposal_id === askedNow && p.status === "pending")) chips(["Yes, go ahead", "No, change something"], send);
   } catch (e) { typing.remove(); if (e.message !== "passcode") notice(e.message); }
   busy = false; $("send").disabled = false; $("input").focus();
 }
@@ -449,7 +451,11 @@ async function resume() {
       for (let i = 0; i < data.history.length; i++) renderItem(i, data.history[i]);
       renderedUpTo = data.history.length;
       applyLive(data);
-      if (data.state.proposals.some((p) => p.status === "pending")) chips(["Yes, go ahead", "No, change something"], send);
+      // Same rule as a live turn: buttons only if the last turn asked a question that is still open.
+      const lastTrace = (data.history.at(-1) || {}).trace || [];
+      const asked = lastTrace.filter((e) => e.type === "tool_call" && e.name === "propose_action" && e.ok).pop();
+      const askedId = asked && asked.result && asked.result.proposal_id;
+      if (askedId && data.state.proposals.some((p) => p.proposal_id === askedId && p.status === "pending")) chips(["Yes, go ahead", "No, change something"], send);
       return;
     }
   }
@@ -553,6 +559,9 @@ function toolHeadline(e) {
     return e.ok
       ? "Emailed a secure link to change the address on " + (order || "the order") + " to the email on the account"
       : "Didn't send an address link: " + (order || "the order") + " has already shipped";
+  }
+  if (e.name === "email_tracking_number") {
+    return e.ok ? "Emailed the tracking number for " + (order || "the order") + " to the email on the account" : "No tracking number to send yet for " + (order || "the order");
   }
   if (e.name === "escalate_to_human") return "Asked a teammate to join this chat";
   if (e.name === "note_handoff_choice") {
