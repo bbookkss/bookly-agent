@@ -633,6 +633,16 @@ function renderHoodEvent(e) {
     return;
   }
   if (!e || e.type === "model_call") return;
+  if (e.type === "tool_call" && e.from_context) {
+    const order = (e.input || {}).order_id;
+    const what = e.name === "list_orders" ? "the order list" : e.name === "track_shipment" ? "tracking for " + (order || "the order")
+      : e.name === "check_promotion" ? "the code check" : e.name === "get_return_status" ? "that return" : (order || "that");
+    hoodStep("Checked context: already had " + what + " from earlier in this chat", [
+      { label: "What this means", text: "Nothing has changed since this was looked up earlier in the chat, so it was answered from the chat's context. No system was called." },
+      { label: "What it already had", text: JSON.stringify(e.result, null, 2) },
+    ]);
+    return;
+  }
   if (e.type === "tool_call") {
     const blocks = [];
     const meaning = TOOL_MEANING[e.name];
@@ -642,7 +652,10 @@ function renderHoodEvent(e) {
       blocks.push({ link: "/policies#rules/policy", text: "Open policy.toml" });
     }
     for (const c of e.api_calls || []) blocks.push({ label: "System call", text: c.method + " " + c.path + " → " + (c.status ?? "unreachable") });
-    blocks.push({ label: "Sent to the tool", text: JSON.stringify(e.input || {}, null, 2) });
+    const input = e.input || {};
+    blocks.push(Object.keys(input).length
+      ? { label: "Sent to the tool", text: JSON.stringify(input, null, 2) }
+      : { label: "Sent to the tool", text: "Nothing. Which customer it's for comes from verification, set by code, so the assistant can't ask for anyone else's orders." });
     blocks.push({ label: "What came back", text: JSON.stringify(e.result, null, 2) });
     hoodStep(toolHeadline(e), blocks, !e.ok);
     return;

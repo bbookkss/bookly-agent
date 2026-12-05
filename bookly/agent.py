@@ -29,9 +29,17 @@ from bookly.knowledge import load_knowledge
 from bookly.prompt import build_system_prompt
 from bookly.state import ConversationState
 from bookly.client import BooklyClient
-from bookly.tools import TOOL_SCHEMAS, ToolContext, run_tool
+from bookly.tools import normalize_order_id, TOOL_SCHEMAS, ToolContext, run_tool
 
 _CITE = re.compile(r"\(Source:\s*([^,)]+?)\s*,\s*([^)]+?)\s*\)")
+
+
+# Read-only lookups. A repeat with the same inputs is answered from this chat's context.
+_CONTEXT_TOOLS = frozenset(
+    {"get_order", "list_orders", "track_shipment", "check_return_eligibility", "check_promotion", "get_return_status"}
+)
+# Anything that changes orders, returns or refunds makes earlier lookups stale.
+_CHANGES_DATA = frozenset({"confirm_action"})
 
 
 def _citations(text: str) -> list[dict]:
@@ -130,6 +138,8 @@ class Agent:
         self._sources.extend(d.text for d in load_knowledge())
         self._tools = [{**schema, "strict": True} for schema in TOOL_SCHEMAS]
         self._ctx = ToolContext(api=self.api, state=self.state, today=self.today)
+        # Lookups already made in this chat: (tool, args) -> result. Cleared whenever this chat changes data.
+        self._context_results: dict[str, dict] = {}
 
     # -- request -------------------------------------------------------------------
 
@@ -586,11 +596,24 @@ class Agent:
     def _run_tool(self, tool_use: Any, trace: list[dict]) -> dict:
         args = tool_use.input if isinstance(tool_use.input, dict) else {}
         first_call = len(self.api.calls)
-        try:
-            result = run_tool(self._ctx, tool_use.name, args)
-        except Exception as e:  # a bug in a handler must not take the conversation down
-            result = {"ok": False, "error": {"code": "TOOL_FAILED", "message": "That lookup failed. Try once more or hand off to a person."}}
-            trace.append({"type": "error", "where": tool_use.name, "error": type(e).__name__})
+        key = tool_use.name + json.dumps(args, sort_keys=True)
+        # Never during a handoff: the tool layer refuses lookups then, and the reuse must not get around that.
+        reused = tool_use.name in _CONTEXT_TOOLS and key in self._context_results and not self.state.handoff
+        if reused:
+            # Already looked up in this chat and nothing has changed since: answer from context, no system call.
+            result = self._context_results[key]
+            if args.get("order_id"):
+                self.state.selected_order_id = normalize_order_id(args["order_id"])
+        else:
+            try:
+                result = run_tool(self._ctx, tool_use.name, args)
+            except Exception as e:  # a bug in a handler must not take the conversation down
+                result = {"ok": False, "error": {"code": "TOOL_FAILED", "message": "That lookup failed. Try once more or hand off to a person."}}
+                trace.append({"type": "error", "where": tool_use.name, "error": type(e).__name__})
+            if tool_use.name in _CONTEXT_TOOLS and result.get("ok"):
+                self._context_results[key] = result
+            elif tool_use.name in _CHANGES_DATA and result.get("ok"):
+                self._context_results.clear()
         payload = json.dumps(result, sort_keys=True)[: limits.MAX_TOOL_RESULT_CHARS]
         self._sources.append(payload)
         ok = bool(result.get("ok"))
@@ -599,6 +622,8 @@ class Agent:
             # The HTTP requests this tool made to the Bookly API, for the under-the-hood view.
             "api_calls": self.api.calls[first_call:],
         }
+        if reused:
+            event["from_context"] = True
         reads = policy.reads_for_tool(tool_use.name)
         if reads:
             event["policy"] = reads

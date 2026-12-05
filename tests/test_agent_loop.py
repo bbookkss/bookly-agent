@@ -421,3 +421,17 @@ def test_trace_shows_the_http_calls_each_tool_made():
         ("GET", "/accounts/customers/lookup", 200),
         ("GET", "/support/tickets", 200),
     ]
+
+
+def test_a_repeat_lookup_is_answered_from_context():
+    a, _ = make_agent([
+        F.tools(("verify_customer", {"email": BEN, "order_id": "BK-1002"})),
+        F.tools(("get_order", {"order_id": "BK-1002"})),
+        F.text("BK-1002 was delivered on November 20."),
+        F.tools(("get_order", {"order_id": "BK-1002"})),
+        F.text("It was delivered on November 20."),
+    ])
+    a.respond("What's the status of BK-1002? ben.bookstaver@example.com")
+    second = a.respond("Sorry, when was that again?")
+    again = [e for e in events(second, "tool_call") if e["name"] == "get_order"]
+    assert again and again[0].get("from_context") and again[0]["api_calls"] == []
