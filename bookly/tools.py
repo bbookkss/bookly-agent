@@ -247,6 +247,26 @@ TOOL_SCHEMAS: list[dict] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "note_handoff_choice",
+        "description": (
+            "Write down what the customer wants the teammate to do, while a handoff is waiting and nobody "
+            "has joined yet. choice is replacement, refund, or trace. This does not ship, refund, or trace "
+            "anything. A teammate does that."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "choice": {
+                    "type": "string",
+                    "enum": ["replacement", "refund", "trace"],
+                    "description": "replacement, refund, or trace.",
+                },
+            },
+            "required": ["choice"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 # Tools that touch customer data and therefore require verification.
@@ -487,6 +507,7 @@ def verify_customer(ctx: ToolContext, email: str, order_id: str) -> dict:
         }
 
     state.verified_customer_id = customer["customer_id"]
+    state.customer_first_name = customer["name"].split(" ")[0]
     result = {
         "ok": True,
         "verified": True,
@@ -951,6 +972,59 @@ def send_conversation_record(ctx: ToolContext, summary: str) -> dict:
     }
 
 
+_CHOICE_LABEL = {
+    "replacement": "ship a replacement",
+    "refund": "refund the order",
+    "trace": "wait for the carrier trace",
+}
+
+
+def note_handoff_choice(ctx: ToolContext, choice: str) -> dict:
+    """Record what the customer wants the teammate to do. Does not ship, refund, or trace anything."""
+    state = ctx.state
+    handoff = state.handoff or {}
+    if handoff.get("status") != "waiting":
+        return _err("NO_HANDOFF", "There is no handoff waiting for a teammate. Don't note a choice.")
+    choice = (choice or "").strip().lower()
+    label = _CHOICE_LABEL.get(choice)
+    if not label:
+        return _err("UNKNOWN_CHOICE", "choice must be replacement, refund, or trace.")
+    if handoff.get("preference") == choice:
+        who = state.customer_first_name
+        poss = f"{who}'s" if who else "the customer's"
+        return {
+            "ok": True,
+            "choice": choice,
+            "already_noted": True,
+            "first_name": who,
+            "line": f"Noted {poss} choice ({choice}) on the handoff for the teammate.",
+        }
+    line = f"Customer asked the teammate to {label}."
+    summary = (handoff.get("summary") or "").rstrip()
+    handoff["summary"] = f"{summary}\n{line}" if summary else line
+    handoff["preference"] = choice
+    state.handoff = handoff
+    if state.verified_customer_id and state.selected_order_id:
+        ctx.api.create_ticket(
+            customer_id=state.verified_customer_id,
+            order_id=state.selected_order_id,
+            priority="normal",
+            subject="What the customer wants the teammate to do",
+            summary=line,
+        )
+    who = state.customer_first_name
+    poss = f"{who}'s" if who else "the customer's"
+    return {
+        "ok": True,
+        "choice": choice,
+        "first_name": who,
+        "line": f"Noted {poss} choice ({choice}) on the handoff for the teammate.",
+        "message": (
+            f"Noted. Tell them a teammate will {label}. You have not done it yourself."
+        ),
+    }
+
+
 def escalate_to_human(ctx: ToolContext, reason: str, summary: str) -> dict:
     state = ctx.state
     summary = escalation.context_summary(state, _redact(summary, state))
@@ -1014,7 +1088,14 @@ HANDLERS: dict[str, Callable[..., dict]] = {
     "confirm_shipping_zip": confirm_shipping_zip,
     "get_return_status": get_return_status,
     "send_conversation_record": send_conversation_record,
+    "note_handoff_choice": note_handoff_choice,
 }
+
+# While a handoff exists, the model may only note a choice, email a record, or check a ZIP.
+# Returns, cancels, and tracking stay with the teammate.
+_ALLOWED_DURING_HANDOFF = frozenset({
+    "send_conversation_record", "note_handoff_choice", "confirm_shipping_zip",
+})
 
 _REQUIRED_ARGS = {s["name"]: s["input_schema"].get("required", []) for s in TOOL_SCHEMAS}
 
@@ -1028,6 +1109,14 @@ def run_tool(ctx: ToolContext, name: str, args: dict) -> dict:
     missing = [a for a in _REQUIRED_ARGS[name] if a not in args]
     if missing:
         return _err("MISSING_ARGUMENTS", f"Missing: {', '.join(missing)}.")
+    if ctx.state.handoff and name not in _ALLOWED_DURING_HANDOFF:
+        if ctx.state.handoff.get("status") == "active":
+            return _err("HANDOFF_ACTIVE", "A teammate has this chat. Don't take any action.")
+        return _err(
+            "HANDOFF_WAITING",
+            "A teammate is joining. You can note what the customer wants or email a record. "
+            "You cannot start a return, cancel an order, or share tracking.",
+        )
     if name in REQUIRES_VERIFICATION and not ctx.state.is_verified:
         if ctx.state.verification_locked:
             return _err("VERIFICATION_LOCKED", "Verification is locked. Offer to escalate to a human agent.")

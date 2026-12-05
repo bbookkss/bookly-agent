@@ -246,6 +246,7 @@ def test_missed_followup_is_escalated_even_if_the_model_only_promises_an_email()
         F.tools(("verify_customer", {"email": JORDAN, "order_id": "BK-2002"})),
         F.tools(("get_order", {"order_id": "BK-2002"})),
         F.text("Someone will email you within 1 business day."),
+        F.text("I'm still here. A teammate will take it from here."),
     ])
     r = a.respond("Where is my order? jordan.patel@example.com, BK-2002")
     rules = [e["id"] for e in events(r, "escalation_rule")]
@@ -255,22 +256,30 @@ def test_missed_followup_is_escalated_even_if_the_model_only_promises_an_email()
     assert r.state["zip_challenge"] is None
     assert "email you within" not in r.reply
     assert "ESC-1042" in r.reply
-    # The model is not called again while a teammate is expected. The widget says "waiting" once.
+    assert "replacement" in r.reply and "refund" in r.reply and "carrier" in r.reply
+    assert "can't do those myself" in r.reply
+    rule = next(item for item in r.state["fired_rules"] if item["id"] == "broken_promise")
+    assert "Jordan's open request from Nov 24 (ESC-1042)" in rule["why"]
+    assert "6 business days" in rule["why"]
+    assert "support.follow_up_sla_business_days" in rule["why"]
+    assert "before the order lookup" in rule["found"]
+    # While nobody has joined, a simple question still reaches the model. The widget says "waiting" once.
     quiet = a.respond("Are you still there?")
-    assert quiet.usage["model_calls"] == 0 and quiet.reply == ""
-    assert len(llm.requests) == 3
+    assert quiet.usage["model_calls"] == 1 and quiet.reply == "I'm still here. A teammate will take it from here."
+    assert len(llm.requests) == 4
 
 
 def test_a_written_record_still_sends_after_the_handoff():
     a, _ = make_agent([
         F.tools(("verify_customer", {"email": JORDAN, "order_id": "BK-2002"})),
         F.text("A teammate will join this chat."),
+        F.text("I sent it to the email on your account."),
     ])
     a.respond("Where is my order? jordan.patel@example.com, BK-2002")
     r = a.respond("Please email me a record of this chat")
     sent = [m for m in a.state.outbox if m["type"] == "conversation_record"]
     assert sent and sent[0]["to"] == JORDAN and sent[0]["ticket_id"]
-    assert r.usage["model_calls"] == 0
+    assert r.usage["model_calls"] == 1
     assert "which email" not in r.reply.lower()
 
 
@@ -279,6 +288,7 @@ def test_a_zip_submitted_after_handoff_gets_a_clear_answer():
         F.tools(("verify_customer", {"email": JORDAN, "order_id": "BK-2002"})),
         F.tools(("get_order", {"order_id": "BK-2002"})),
         F.text("Someone will email you within 1 business day."),
+        F.text("I'm still here."),
     ])
     handed = a.respond("Where is my order? jordan.patel@example.com, BK-2002")
     assert handed.state["handoff"]["status"] == "waiting"
@@ -288,10 +298,12 @@ def test_a_zip_submitted_after_handoff_gets_a_clear_answer():
     assert wrong.usage["model_calls"] == 0
     assert "doesn't match" in wrong.reply and "2 tries left" in wrong.reply
     assert a.state.zip_challenge is None
-    assert a.respond("hello?").reply == ""
+    hello = a.respond("hello?")
+    assert hello.reply == "I'm still here." and hello.usage["model_calls"] == 1
     match = a.respond("The shipping ZIP for BK-2002 is 78701")
     assert "matches" in match.reply and "BK-2002" in a.state.postal_verified
-    assert len(llm.requests) == 3
+    # The handoff turn is three model calls, hello is one, and neither ZIP called the model.
+    assert len(llm.requests) == 4
     # Three misses locks the chat. A later correct ZIP is told that, not silently dropped.
     locked_agent, _ = make_agent([
         F.tools(("verify_customer", {"email": JORDAN, "order_id": "BK-2002"})),
@@ -304,6 +316,82 @@ def test_a_zip_submitted_after_handoff_gets_a_clear_answer():
     assert "no tries left" in locked_agent.respond("The shipping ZIP for BK-2002 is 33333").reply
     assert "no tries left" in locked_agent.respond("The shipping ZIP for BK-2002 is 78701").reply
     assert "BK-2002" not in locked_agent.state.postal_verified
+
+
+def test_rule_reasons_quote_the_message_the_count_and_the_open_ticket():
+    from datetime import date
+
+    from bookly import escalation, policy
+
+    today = date(2026, 12, 2)
+    tickets = [{
+        "ticket_id": "ESC-1042", "order_id": "BK-2002", "status": "open",
+        "created_at": "2026-11-24", "subject": "My order still hasn't arrived",
+    }]
+    missed = escalation.evaluate(
+        "Where is BK-2002", today, selected_order_id="BK-2002", open_tickets=tickets,
+        frustration_score=0, created_here=set(), customer_name="Jordan",
+    )
+    broken = next(hit for hit in missed if hit.id == "broken_promise")
+    age = policy.business_days_between(date(2026, 11, 24), today)
+    assert age == 6
+    assert f"for {age} business days" in broken.why
+    assert f"Policy allows {policy.SETTINGS.follow_up_sla_business_days} (support.follow_up_sla_business_days)" in broken.why
+    assert not any(hit.id == "repeat_contact" for hit in missed)
+
+    fresh = [{
+        "ticket_id": "ESC-2000", "order_id": "BK-1001", "status": "open",
+        "created_at": "2026-12-02", "subject": "Where is it",
+    }]
+    repeat = escalation.evaluate(
+        "any update on BK-1001", today, selected_order_id="BK-1001", open_tickets=fresh,
+        frustration_score=0, created_here=set(), customer_name="Maya",
+    )
+    assert repeat[0].id == "repeat_contact" and "ESC-2000" in repeat[0].why and "Maya's" in repeat[0].why
+
+    asked = escalation.evaluate(
+        "just let me talk to a person", today, selected_order_id=None,
+        open_tickets=[], frustration_score=0, created_here=set(),
+    )
+    human = next(hit for hit in asked if hit.id == "asked_for_human")
+    assert "talk to a person" in human.why and "Matched in the message" in human.found
+    frustrated = escalation.evaluate(
+        "hello", today, selected_order_id=None, open_tickets=[],
+        frustration_score=policy.SETTINGS.frustration_turns, created_here=set(),
+    )
+    assert frustrated[0].id == "sustained_frustration"
+    assert "escalation.frustration_turns" in frustrated[0].why
+
+    address = escalation.evaluate(
+        "please change my address", today, selected_order_id=None, open_tickets=[],
+        frustration_score=0, created_here=set(),
+    )
+    assert address[0].id == "cannot_change_address"
+    assert "shipping address" in address[0].why and "message they just sent" in address[0].found
+
+
+def test_a_choice_during_the_wait_is_noted_and_actions_are_refused():
+    a, _ = make_agent([
+        F.tools(("verify_customer", {"email": JORDAN, "order_id": "BK-2002"})),
+        F.tools(("get_order", {"order_id": "BK-2002"})),
+        F.text("Someone will email you within 1 business day."),
+        F.tools(("get_order", {"order_id": "BK-2002"})),
+        F.text("I can't look that up. A teammate will ship the replacement."),
+    ])
+    first = a.respond("Where is my order? jordan.patel@example.com, BK-2002")
+    assert first.state["handoff"]["offer_resolution"] is True
+    second = a.respond("Ship a replacement")
+    assert second.state["handoff"]["preference"] == "replacement"
+    assert "ship a replacement" in second.state["handoff"]["summary"]
+    noted = [e for e in events(second, "tool_call") if e["name"] == "note_handoff_choice"]
+    assert noted and noted[0]["ok"] and noted[0]["result"]["line"] == "Noted Jordan's choice (replacement) on the handoff for the teammate."
+    blocked = [e for e in events(second, "tool_call") if e["name"] == "get_order"]
+    assert blocked and not blocked[0]["ok"] and blocked[0]["result"]["error"]["code"] == "HANDOFF_WAITING"
+    assert any("ship a replacement" in t["summary"] for t in a.api.list_tickets("CUS-002"))
+    a.state.handoff["status"] = "active"
+    a.state.handoff["agent_name"] = "Alex"
+    quiet = a.respond("Are you there?")
+    assert quiet.usage["model_calls"] == 0 and quiet.reply == ""
 
 
 def test_a_typed_zip_is_checked_before_the_model_replies():
