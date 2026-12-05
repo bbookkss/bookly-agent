@@ -151,6 +151,11 @@ class Agent:
         usage = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "model_calls": 0}
 
         def done(reply: str) -> TurnResult:
+            # A proposal is good for the customer's next message only. If that message wasn't a yes,
+            # it expires, so a later "yes" (or a stale button) can't carry out something they turned down.
+            for p in self.state.proposals.values():
+                if p.status == "pending" and p.created_turn < self.state.turn:
+                    p.status = "expired"
             # A system message must be followed by an assistant turn. If the turn ended right after one
             # (a revision that failed or errored), record what the customer was actually sent.
             if self.messages and self.messages[-1]["role"] == "system":

@@ -720,6 +720,8 @@ def confirm_action(ctx: ToolContext, proposal_id: str) -> dict:
         return _err("PROPOSAL_NOT_FOUND", "No proposal with that ID. Use propose_action first.")
     if p.status == "superseded":
         return _err("PROPOSAL_SUPERSEDED", "This proposal was replaced by a newer one. Confirm the newer proposal.")
+    if p.status == "expired":
+        return _err("PROPOSAL_EXPIRED", "The customer didn't confirm this when it was offered. Propose it again if they still want it.")
     if p.status != "pending":
         return _err("PROPOSAL_ALREADY_CONFIRMED", "This proposal was already carried out.")
     if p.created_turn >= state.turn:

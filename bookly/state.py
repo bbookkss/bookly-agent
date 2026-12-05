@@ -18,7 +18,7 @@ class Proposal:
     summary: str
     refund_cents: int
     created_turn: int
-    status: str = "pending"  # pending | confirmed | superseded
+    status: str = "pending"  # pending | confirmed | superseded | expired
     promo_code: str | None = None
 
 
