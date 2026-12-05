@@ -13,4 +13,4 @@ If an order is {{late_threshold_business_days}} or more business days past its e
 Tracking numbers appear on the order once it ships. Support can share an order's status, carrier, dates and tracking number after confirming the email on the account and the order number.
 
 ## Shipping address
-While an order is still processing, support can email a secure link to the email on the account, where you can change the shipping address privately. You'll get a confirmation email once it's updated. Once an order has shipped, the carrier controls delivery, so a person on the team takes that request.
+While an order is still processing, support can email a secure link to the email on the account, where you can change the shipping address privately. You'll get a confirmation email once it's updated. Once an order has shipped, the carrier has it and the address can't be changed online. A person on the team can ask the carrier to redirect it.

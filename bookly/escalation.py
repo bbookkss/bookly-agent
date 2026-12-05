@@ -115,14 +115,6 @@ def evaluate(
             found="Counted from the frustrated messages in this chat.",
         ))
 
-    if _ADDRESS.search(text or ""):
-        hits.append(RuleHit(
-            "cannot_change_address",
-            "They asked to change a shipping address. The agent can't do that, so a person needs to step in.",
-            sub="They asked to change a shipping address.",
-            found="Matched an address-change request in the message they just sent.",
-        ))
-
     for ticket in open_tickets:
         if ticket.get("status") != "open":
             continue
@@ -153,16 +145,6 @@ def evaluate(
                 "repeat_contact",
                 f"{whose} already waiting on open request {ticket_id} for {order_id}, from {when} "
                 f"({ticket.get('subject')}). They're back about it, so a person needs to step in.",
-                sub=f"Open request {ticket_id} on {order_id} from {when}.",
-                opened_on=opened,
-            ))
-        elif about_this and order_id and order_id in orders_mentioned(text):
-            # They named the order that already has an open ticket. That's a repeat even
-            # without a follow-up phrase, as long as the ticket wasn't opened in this chat.
-            hits.append(RuleHit(
-                "repeat_contact",
-                f"{whose} already waiting on open request {ticket_id} for {order_id}, from {when} "
-                f"({ticket.get('subject')}). They named that order again, so a person needs to step in.",
                 sub=f"Open request {ticket_id} on {order_id} from {when}.",
                 opened_on=opened,
             ))

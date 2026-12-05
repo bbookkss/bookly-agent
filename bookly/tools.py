@@ -808,8 +808,9 @@ def send_address_change_link(ctx: ToolContext, order_id: str) -> dict:
     if order["status"] != "processing":
         return _err(
             "ADDRESS_LOCKED",
-            f"{order['order_id']} is {order['status']}, so the carrier controls delivery and the address can't be "
-            "changed. Tell the customer that and hand off to a person with escalate_to_human.",
+            f"{order['order_id']} is {order['status']}, so the carrier has it and the address can't be changed here. "
+            "Tell the customer that, and offer a teammate who can ask the carrier to redirect it. Call "
+            "escalate_to_human only if they want that.",
         )
     to = _email_on_file(ctx)
     if not to:
