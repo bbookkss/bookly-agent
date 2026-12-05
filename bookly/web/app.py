@@ -204,6 +204,48 @@ def create_web_app(backend=None, llm_factory=None, passcode: str | None = None) 
         """The same agent with everything visible: tool calls, API requests, guardrails, state."""
         return FileResponse(STATIC / "console.html")
 
+    @app.get("/policies")
+    def policies_page():
+        """A readable view of everything the assistant reads: policy docs, procedures, policy.toml."""
+        return FileResponse(STATIC / "policies.html")
+
+    @app.get("/policies/data")
+    def policies_data():
+        """The files behind /policies. Knowledge docs are shown with policy.toml's values filled in,
+        exactly as the assistant receives them."""
+        from bookly.knowledge import all_knowledge, load_procedures
+
+        def md_files(docs, folder):
+            return [{"id": f"{folder}/{d.name}", "title": d.title, "path": f"bookly/{folder}/{d.name}.md",
+                     "kind": "md", "text": d.text} for d in docs]
+
+        return {"groups": [
+            {
+                "id": "knowledge",
+                "title": "What the assistant knows",
+                "why": "Bookly's customer-facing policy, one file per topic, so the support team can change "
+                       "returns without touching shipping. All of them are given to the assistant in full on "
+                       "every turn; nothing is searched. Its answers about policy come from these words.",
+                "files": md_files(all_knowledge(), "knowledge"),
+            },
+            {
+                "id": "procedures",
+                "title": "How the assistant works",
+                "why": "Step-by-step playbooks for each kind of request. They're kept apart from the policy, so "
+                       "how we help can change without changing what the policy says.",
+                "files": md_files(load_procedures(), "procedures"),
+            },
+            {
+                "id": "rules",
+                "title": "Numbers code enforces",
+                "why": "The return window, refund timelines and when a person steps in. Code enforces these, "
+                       "and the policy docs show the same values, so what the assistant says and what the "
+                       "system does can't drift apart.",
+                "files": [{"id": "rules/policy", "title": "policy.toml", "path": "bookly/policy.toml",
+                           "kind": "toml", "text": policy.POLICY_PATH.read_text()}],
+            },
+        ]}
+
     @app.get("/docs/{name}")
     def doc(name: str):
         """The design notes, so the storefront panel can link to them."""

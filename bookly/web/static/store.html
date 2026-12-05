@@ -148,6 +148,7 @@ body.hood-open .hood { display: flex; }
 .hood .step summary .sub { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
 .hood .step summary:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
 .hood .step .body { padding: 0 10px 8px; display: flex; flex-direction: column; gap: 6px; }
+.hood .step .readlink { display: block; margin: 0 0 6px; font-size: 13px; color: var(--green); font-weight: 500; }
 .hood .step .meaning { margin: 0 0 6px; font-size: 13px; line-height: 1.45; color: var(--ink); }
 .hood .step pre { margin: 0; max-height: 220px; overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; white-space: pre-wrap; color: var(--ink); }
 .gate { display: flex; flex-direction: column; gap: 8px; padding: 20px; }
@@ -495,7 +496,7 @@ function pinHood() {
   if (hoodPinned) return;
   hoodPinned = true;
   const d = document.createElement("div"); d.className = "pin";
-  d.innerHTML = "The knowledge docs are loaded in full on every turn, and policy.toml is read by code. There is no retrieval step and no vector store. <a href=\"/docs/DECISIONS.md\" target=\"_blank\" rel=\"noopener\">Why, in How we decided</a>.";
+  d.innerHTML = "The knowledge docs are loaded in full on every turn, and policy.toml is read by code. There is no retrieval step and no vector store. <a href=\"/policies\" target=\"_blank\" rel=\"noopener\">See exactly what it reads</a>.";
   $("hood-msgs").append(d);
 }
 function turnNode(index) { return document.querySelector('#msgs [data-turn="' + index + '"]'); }
@@ -530,6 +531,13 @@ function hoodStep(headline, blocks, bad, sub) {
   body.className = "body";
   for (const block of blocks || []) {
     if (!block || !block.text) continue;
+    if (block.link) {
+      const a = document.createElement("a");
+      a.className = "readlink"; a.href = block.link; a.target = "_blank"; a.rel = "noopener";
+      a.textContent = block.text + " ↗";
+      body.append(a);
+      continue;
+    }
     if (block.label === "What this means") {
       // The plain-English line reads as prose; the raw details below stay monospace.
       const p = document.createElement("p");
@@ -625,7 +633,10 @@ function renderHoodEvent(e) {
     const blocks = [];
     const meaning = TOOL_MEANING[e.name];
     if (meaning) blocks.push({ label: "What this means", text: meaning });
-    if (e.policy && e.policy.length) blocks.push({ label: "Rules it applied (policy.toml)", text: e.policy.map((p) => p.key + " = " + p.value).join("\n") });
+    if (e.policy && e.policy.length) {
+      blocks.push({ label: "Rules it applied (policy.toml)", text: e.policy.map((p) => p.key + " = " + p.value).join("\n") });
+      blocks.push({ link: "/policies#rules/policy", text: "Open policy.toml" });
+    }
     for (const c of e.api_calls || []) blocks.push({ label: "System call", text: c.method + " " + c.path + " → " + (c.status ?? "unreachable") });
     blocks.push({ label: "Sent to the tool", text: JSON.stringify(e.input || {}, null, 2) });
     blocks.push({ label: "What came back", text: JSON.stringify(e.result, null, 2) });
@@ -651,8 +662,8 @@ function renderHoodEvent(e) {
     hoodStep(
       "Answered from " + policyDoc(first.doc) + " → " + (first.section || "a section"),
       [
-        { label: "What this means", text: "Bookly's policy docs (the knowledge folder) are given to the assistant in full on every turn. Nothing is searched or retrieved. This is the section the answer came from." },
-        ...cites.slice(1).map((c) => ({ label: "Also used", text: policyDoc(c.doc) + " → " + c.section })),
+        { label: "What this means", text: "Bookly's policy docs are given to the assistant in full on every turn. Nothing is searched or retrieved. This is the section the answer came from." },
+        ...cites.map((c) => ({ link: "/policies#" + encodeURIComponent(c.doc) + "/" + encodeURIComponent(c.section), text: "Read " + policyDoc(c.doc) + " → " + c.section })),
       ],
     );
     return;
