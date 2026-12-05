@@ -193,6 +193,8 @@ class Agent:
         turn = self.state.begin_turn()
         trace.append({"type": "turn", "turn": turn, "customer": text})
         self._append_user([{"type": "text", "text": text}])
+        # Sources before this point are policy docs or earlier turns; the rest is what this turn fetched.
+        self._turn_start = len(self._sources)
         self._sources.append(text)
 
         self._zip_line = None
@@ -282,7 +284,8 @@ class Agent:
 
             # A text reply. Check it before the customer sees it.
             check = grounding.check(said, self._sources)
-            trace.append({"type": "grounding", **check.to_dict(), "revision": revised})
+            trace.append({"type": "grounding", **check.to_dict(), "revision": revised,
+                          "from_context": self._from_context(said)})
             if check.ok:
                 cites = _citations(said)
                 if cites:
@@ -577,6 +580,17 @@ class Agent:
             "I'm bringing a teammate into this chat now. They can see the conversation, so you won't have to "
             f"repeat it.{ref} You can keep typing here."
         )
+
+    def _from_context(self, reply: str) -> list[str]:
+        """Order IDs and amounts in the reply that came from lookups in earlier turns, not this one:
+        facts the assistant reused from the chat's context instead of fetching again."""
+        start = getattr(self, "_turn_start", len(self._sources))
+        docs = len(load_knowledge())
+        earlier = "\n".join(self._sources[docs:start])
+        now = "\n".join(self._sources[start:])
+        ids = (grounding.extract_ids(reply) & grounding.extract_ids(earlier)) - grounding.extract_ids(now)
+        cents = (grounding.extract_amounts(reply) & grounding.extract_amounts(earlier)) - grounding.extract_amounts(now)
+        return sorted(ids) + [f"${c / 100:,.2f}" for c in sorted(cents)]
 
     def _invoke(self, name: str, args: dict, trace: list[dict]) -> dict:
         first_call = len(self.api.calls)

@@ -661,6 +661,12 @@ function renderHoodEvent(e) {
     return;
   }
   if (e.type === "grounding") {
+    const reused = e.from_context || [];
+    if (e.ok && reused.length) {
+      hoodStep("Checked context: reused " + reused.join(", ") + " from earlier in this chat", [
+        { label: "What this means", text: "These were already looked up earlier in this conversation, so the assistant used them instead of calling the systems again." },
+      ]);
+    }
     const checked = e.checked || [];
     // A reply with no order numbers or amounts has nothing to check, so it isn't worth a line.
     if (e.ok && !checked.length) return;
