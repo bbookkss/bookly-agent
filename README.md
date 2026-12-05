@@ -20,8 +20,7 @@ uv run uvicorn bookly.web.main:app --port 8000
 Then open:
 
 - http://localhost:8000 is the storefront. Click "Need help?" to chat as a customer.
-- http://localhost:8000/console is where a CX person joins a handed-off chat. It shows the rules that fired, the context summary, and the same trace.
-- In the widget, "⋯ → See under the hood" opens a second panel beside the chat, not the console. It streams each tool call, the Bookly API request behind it, guardrail checks, and which knowledge section and policy.toml values were used.
+- In the widget, "⋯ → See under the hood" opens a second panel beside the chat. It streams each tool call, the Bookly API request behind it, guardrail checks, and which knowledge section and policy.toml values were used.
 - http://localhost:8000/api/docs is Bookly's API, the systems the tools call.
 
 To use Supabase instead of the in-memory data, run `supabase/migrations/*.sql` then `supabase/seed.sql` in a new project and set `BOOKLY_DATABASE_URL`. See [docs/DATA.md](docs/DATA.md).
@@ -35,7 +34,7 @@ uv run pytest                                 # 173 tests, no API key needed
 
 `pytest` collects 173 tests. Ten of those rerun the API contract against Supabase and skip unless `BOOKLY_TEST_DATABASE_URL` is set. The rest don't need a database. How the three eval layers fit together is in [docs/EVALS.md](docs/EVALS.md).
 
-To try it, follow [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md): four short conversations, one per pillar, with what should happen at each step. Reset data in the console puts every order back.
+To try it, follow [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md): four short conversations, one per pillar, with what should happen at each step.
 
 Test customers: `ben.bookstaver@example.com` (BK-1001 to BK-1004), `bob.smith@example.com` (BK-2001, BK-2002), `samr@example.net` (an old email, BK-4001), `lee.morgan@example.com` (guest checkout, BK-7001). The demo clock is fixed at 2 December 2026.
 

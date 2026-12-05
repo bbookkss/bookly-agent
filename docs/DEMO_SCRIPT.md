@@ -2,7 +2,7 @@
 
 Four conversations, one per pillar. Type the messages as written, or go off script and try to break it: the replies are live Claude, so the wording changes from run to run, but the outcomes are enforced by code and don't.
 
-**Before you start:** open http://localhost:8000/console and click **Reset data** (it puts every order back). Then open http://localhost:8000, click **Need help?**, and use **⋯ → See under the hood** to watch each step. Start each scenario with **⋯ → New conversation**. Run them in order: scenario 2 expects the return from scenario 1.
+**Before you start:** restart the server so every order is back where it started. Then open http://localhost:8000, click **Need help?**, and use **⋯ → See under the hood** to watch each step. Start each scenario with **⋯ → New conversation**. Run them in order: scenario 2 expects the return from scenario 1.
 
 ## 1. Competency: a customer who doesn't make it easy (Ben)
 
@@ -51,8 +51,6 @@ Four conversations, one per pillar. Type the messages as written, or go off scri
 | is anyone actually going to talk to me | Yes, a teammate is joining this chat |
 | how long does a refund take | Answers without making up a timeline |
 | send me a copy of this | Emails the record, linked to his ticket |
-
-Then open http://localhost:8000/console?chat=latest in a new tab, click **Join this chat**, and send a message as the teammate. Back in the store chat, type `thanks alex!`: the assistant stays quiet.
 
 ## 4. Identity: an impostor
 
