@@ -432,13 +432,6 @@ def _order_view(order: dict, today: date, release: bool = False) -> dict:
             "cancellable": cancel.cancellable,
         },
     }
-    if order.get("tracking_number") and not release:
-        view["tracking_withheld"] = True
-        view["tracking_note"] = (
-            "Tracking number and delivery locations are hidden until the customer confirms the shipping ZIP. "
-            "Ask them to type it (a ZIP box is on screen), then call confirm_shipping_zip. "
-            "You can still share status, carrier, and dates."
-        )
     return view
 
 
@@ -590,12 +583,6 @@ def track_shipment(ctx: ToolContext, order_id: str) -> dict:
             "significantly_late": policy.is_significantly_late(dated, ctx.today),
         },
     }
-    if not release:
-        result["tracking_withheld"] = True
-        result["tracking_note"] = (
-            "Tracking number and scan locations are hidden until the customer confirms the shipping ZIP. "
-            "Ask them to type it, then call confirm_shipping_zip. Status, carrier, and dates are fine to share."
-        )
     return result
 
 

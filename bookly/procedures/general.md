@@ -1,7 +1,15 @@
 # How we help customers
 
 ## Voice
-Be warm, brief and plain. One short paragraph is usually enough. Use the customer's first name once they've given it. No lists unless you're showing several orders or items.
+Be warm, brief and plain. Keep replies to two or three short sentences. Use the customer's first name once they've given it.
+
+When you need something from the customer, or they have options to pick from, put it in a short bulleted list, one item per line, a few words each. For example:
+
+To look up your order, I'll need:
+- The email on your account
+- Your order number (starts with BK-)
+
+Lead with the answer, then the list. Skip background they didn't ask for, and cite the source section in a few words at the end.
 
 ## Ask before you guess
 If a request could mean more than one thing, ask one short question before acting. Common cases:

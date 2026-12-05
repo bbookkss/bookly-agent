@@ -140,10 +140,6 @@ body.hood-open .hood { display: flex; }
 .fine a { color: var(--green); }
 .notice { align-self: stretch; font-size: 13px; color: var(--bad); background: #FBEDEB; border-radius: 10px; padding: 10px 12px; }
 .joined, .waiting { align-self: stretch; font-size: 13px; color: var(--green); background: var(--green-soft); border-radius: 10px; padding: 10px 12px; text-align: center; }
-.zipbox { align-self: stretch; border: 1px solid var(--green); border-radius: 12px; padding: 12px; background: var(--card); display: flex; flex-direction: column; gap: 8px; }
-.zipbox .k { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--green); }
-.zipbox form { display: flex; gap: 8px; }
-.zipbox input { flex: 1; font: 14px/1.4 var(--sans); padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
 .hood .pin { align-self: stretch; font-size: 12.5px; color: var(--muted); background: var(--gold-soft); border-radius: 12px; padding: 10px 12px; }
 .hood .pin a { color: var(--green); }
 .hood .step { align-self: stretch; font-size: 13px; background: #F7F4EC; border: 1px solid var(--line); border-radius: 10px; }
@@ -643,21 +639,6 @@ function renderItem(index, t) {
   if (t.reply) bubble("a", md(t.reply)).dataset.turn = String(index);
   for (const ev of t.trace || []) renderHoodEvent(ev);
 }
-function zipForm(orderId) {
-  const existing = document.querySelector(".zipbox");
-  if (existing && existing.dataset.order === orderId) return;
-  document.querySelectorAll(".zipbox").forEach((z) => z.remove());
-  const box = document.createElement("div"); box.className = "zipbox"; box.dataset.order = orderId;
-  box.innerHTML = `<span class="k">Confirm the shipping ZIP for ${esc(orderId)}</span><form><input inputmode="numeric" maxlength="10" placeholder="5-digit ZIP" aria-label="Shipping ZIP"><button class="btn" type="submit">Confirm</button></form>`;
-  box.querySelector("form").onsubmit = (e) => {
-    e.preventDefault();
-    const zip = box.querySelector("input").value.trim();
-    if (!zip) return;
-    box.remove();
-    send("The shipping ZIP for " + orderId + " is " + zip);
-  };
-  add(box);
-}
 function resolutionChips(on) {
   const existing = document.querySelector("#msgs .resolve");
   if (!on) { if (existing) existing.remove(); return; }
@@ -691,9 +672,6 @@ function applyLive(data) {
   }
   setWaiting(!!handoff && handoff.status !== "active");
   resolutionChips(!!handoff && handoff.status === "waiting" && handoff.offer_resolution && !handoff.preference);
-  // A person has the chat, so the ZIP box stays down even if a challenge was left in state.
-  if (!handoff && s.zip_challenge && !(s.postal_verified || []).includes(s.zip_challenge) && !s.postal_locked) zipForm(s.zip_challenge);
-  else document.querySelectorAll(".zipbox").forEach((z) => z.remove());
   if (handoff) startPoll(); else stopPoll();
 }
 function startPoll() {
