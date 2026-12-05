@@ -32,6 +32,13 @@ from bookly.client import BooklyClient
 from bookly.tools import TOOL_SCHEMAS, ToolContext, run_tool
 
 _CITE = re.compile(r"\(Source:\s*([^,)]+?)\s*,\s*([^)]+?)\s*\)")
+
+
+def _strip_citations(text: str) -> str:
+    """Citations go to the under-the-hood panel, not the customer."""
+    text = re.sub(r"[ \t]*\(Source:[^)]*\)\.?", "", text)
+    text = re.sub(r"[ \t]+\n", "\n", text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
 _ZIP = re.compile(r"\b(\d{5})(?:-\d{4})?\b")
 _ZIP_FOR = re.compile(r"shipping ZIP for (BK-\d+) is (\d{5})", re.IGNORECASE)
 _CHOICE = (
@@ -264,7 +271,7 @@ class Agent:
                     reply = self._with_resolution_offer(self._with_zip(self._handoff_line()))
                     self.messages.append({"role": "assistant", "content": [{"type": "text", "text": reply}]})
                     return done(reply)
-                said = self._with_resolution_offer(self._with_zip(said))
+                said = self._with_resolution_offer(self._with_zip(_strip_citations(said)))
                 if self._zip_line:
                     self.messages.append({"role": "assistant", "content": [{"type": "text", "text": said}]})
                 else:
