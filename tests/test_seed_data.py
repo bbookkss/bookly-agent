@@ -119,8 +119,8 @@ def test_returned_items_were_returnable_and_refunded_at_item_price():
 
 
 def test_customer_lookup_ignores_case_and_spaces(api):
-    assert api.lookup_customer("  Maya.Chen@Example.COM ")["customer_id"] == "CUS-001"
-    assert api.lookup_customer("maya.chen@exmaple.com") is None
+    assert api.lookup_customer("  Ben.Bookstaver@Example.COM ")["customer_id"] == "CUS-001"
+    assert api.lookup_customer("ben.bookstaver@exmaple.com") is None
 
 
 def test_old_email_finds_the_account_and_says_so(api):

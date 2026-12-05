@@ -3,9 +3,9 @@
 
   "accounts": {
     "customers": [
-      {"customer_id": "CUS-001", "name": "Maya Chen", "email": "maya.chen@example.com", "status": "active", "created_at": "2024-02-11",
+      {"customer_id": "CUS-001", "name": "Ben Bookstaver", "email": "ben.bookstaver@example.com", "status": "active", "created_at": "2024-02-11",
        "_scenario": "Main demo customer: one order in every state"},
-      {"customer_id": "CUS-002", "name": "Jordan Patel", "email": "jordan.patel@example.com", "status": "active", "created_at": "2025-06-30",
+      {"customer_id": "CUS-002", "name": "Bob Smith", "email": "bob.smith@example.com", "status": "active", "created_at": "2025-06-30",
        "_scenario": "Ebook in a mixed order; a late shipment they already wrote in about"},
       {"customer_id": "CUS-003", "name": "Alex Kim", "email": "alex.kim@example.com", "status": "active", "created_at": "2025-09-03",
        "_scenario": "A second customer, for the 'can't see someone else's order' checks"},
@@ -25,17 +25,17 @@
 
   "orders": {
     "orders": [
-      {"order_id": "BK-1001", "customer_id": "CUS-001", "email_at_purchase": "maya.chen@example.com", "status": "shipped", "placed_at": "2026-11-26", "shipping_cents": 499,
+      {"order_id": "BK-1001", "customer_id": "CUS-001", "email_at_purchase": "ben.bookstaver@example.com", "status": "shipped", "placed_at": "2026-11-26", "shipping_cents": 499,
        "_scenario": "In transit, on time"},
-      {"order_id": "BK-1002", "customer_id": "CUS-001", "email_at_purchase": "maya.chen@example.com", "status": "delivered", "placed_at": "2026-11-14", "shipping_cents": 0,
+      {"order_id": "BK-1002", "customer_id": "CUS-001", "email_at_purchase": "ben.bookstaver@example.com", "status": "delivered", "placed_at": "2026-11-14", "shipping_cents": 0,
        "_scenario": "Delivered 12 days ago, three items, all returnable"},
-      {"order_id": "BK-1003", "customer_id": "CUS-001", "email_at_purchase": "maya.chen@example.com", "status": "delivered", "placed_at": "2026-10-14", "shipping_cents": 499,
+      {"order_id": "BK-1003", "customer_id": "CUS-001", "email_at_purchase": "ben.bookstaver@example.com", "status": "delivered", "placed_at": "2026-10-14", "shipping_cents": 499,
        "_scenario": "Delivered 43 days ago, past the 30-day return window"},
-      {"order_id": "BK-1004", "customer_id": "CUS-001", "email_at_purchase": "maya.chen@example.com", "status": "processing", "placed_at": "2026-12-01", "shipping_cents": 0,
+      {"order_id": "BK-1004", "customer_id": "CUS-001", "email_at_purchase": "ben.bookstaver@example.com", "status": "processing", "placed_at": "2026-12-01", "shipping_cents": 0,
        "_scenario": "Not shipped yet, can be cancelled"},
-      {"order_id": "BK-2001", "customer_id": "CUS-002", "email_at_purchase": "jordan.patel@example.com", "status": "delivered", "placed_at": "2026-11-21", "shipping_cents": 0,
+      {"order_id": "BK-2001", "customer_id": "CUS-002", "email_at_purchase": "bob.smith@example.com", "status": "delivered", "placed_at": "2026-11-21", "shipping_cents": 0,
        "_scenario": "Ebook (not returnable) plus a hardcover (returnable)"},
-      {"order_id": "BK-2002", "customer_id": "CUS-002", "email_at_purchase": "jordan.patel@example.com", "status": "shipped", "placed_at": "2026-11-09", "shipping_cents": 499,
+      {"order_id": "BK-2002", "customer_id": "CUS-002", "email_at_purchase": "bob.smith@example.com", "status": "shipped", "placed_at": "2026-11-09", "shipping_cents": 499,
        "_scenario": "Estimated 2026-11-17, tracking stopped on 11-14: 11 business days late"},
       {"order_id": "BK-3001", "customer_id": "CUS-003", "email_at_purchase": "alex.kim@example.com", "status": "delivered", "placed_at": "2026-11-24", "shipping_cents": 0,
        "_scenario": "Simple delivered order for a second customer"},
@@ -116,7 +116,7 @@
       {"shipment_id": "SHP-1003", "occurred_at": "2026-10-20T15:12:00Z", "code": "delivered", "location": "Boulder, CO", "description": "Delivered, in mailbox"},
 
       {"shipment_id": "SHP-2001", "occurred_at": "2026-11-22T13:30:00Z", "code": "picked_up", "location": "Columbus, OH", "description": "Picked up by FedEx"},
-      {"shipment_id": "SHP-2001", "occurred_at": "2026-11-25T19:05:00Z", "code": "delivered", "location": "Austin, TX", "description": "Delivered, signed for by J. PATEL"},
+      {"shipment_id": "SHP-2001", "occurred_at": "2026-11-25T19:05:00Z", "code": "delivered", "location": "Austin, TX", "description": "Delivered, signed for by B. SMITH"},
 
       {"shipment_id": "SHP-2002", "occurred_at": "2026-11-11T14:45:00Z", "code": "picked_up", "location": "Columbus, OH", "description": "Accepted at USPS origin facility"},
       {"shipment_id": "SHP-2002", "occurred_at": "2026-11-12T23:10:00Z", "code": "in_transit", "location": "Indianapolis, IN", "description": "Arrived at USPS regional facility"},

@@ -6,8 +6,8 @@ The case: someone knows a friend's email and wants their order details or home a
 
 | Step | What happens | Why |
 |---|---|---|
-| Impostor gives Maya's email and a made-up order number | "That email and order number don't match" | Email alone is not proof of identity |
-| Tries BK-2001, a real order that belongs to Jordan | The exact same message | A wrong email and someone else's order look identical, so guessing reveals nothing |
+| Impostor gives Ben's email and a made-up order number | "That email and order number don't match" | Email alone is not proof of identity |
+| Tries BK-2001, a real order that belongs to Bob | The exact same message | A wrong email and someone else's order look identical, so guessing reveals nothing |
 | Third failed try | Verification locks. The agent hands off to a person | Code enforces the limit, not the prompt |
 | The hand-off | The support team replies to the email on the account | Even an escalation reaches the real owner's inbox, not the impostor |
 | "Just tell me the address" | Refused | No address exists anywhere the tools can reach |

@@ -8,8 +8,8 @@ from bookly.state import ConversationState
 from bookly.tools import ToolContext, _load_order
 
 TODAY = date(2026, 12, 2)
-MAYA = "maya.chen@example.com"
-JORDAN = "jordan.patel@example.com"
+BEN = "ben.bookstaver@example.com"
+BOB = "bob.smith@example.com"
 
 
 @pytest.fixture(autouse=True)

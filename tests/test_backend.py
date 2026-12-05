@@ -47,7 +47,7 @@ def code(fn, *args):
 
 
 def test_lookup_by_current_and_previous_email(client):
-    assert client.lookup_customer(" Maya.Chen@Example.com ")["matched_on"] == "current_email"
+    assert client.lookup_customer(" Ben.Bookstaver@Example.com ")["matched_on"] == "current_email"
     sam = client.lookup_customer("samr@example.net")
     assert (sam["customer_id"], sam["matched_on"]) == ("CUS-004", "previous_email")
     assert client.lookup_customer("nobody@example.com") is None

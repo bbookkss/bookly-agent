@@ -6,8 +6,8 @@ begin;
 truncate accounts.customers, accounts.email_history, accounts.password_resets, orders.orders, orders.order_items, orders.payments, orders.refunds, shipping.shipments, shipping.tracking_events, returns.returns, returns.return_items, support.tickets, support.conversations restart identity cascade;
 
 insert into accounts.customers (customer_id, name, email, status, created_at) values
-  ('CUS-001', 'Maya Chen', 'maya.chen@example.com', 'active', '2024-02-11'),
-  ('CUS-002', 'Jordan Patel', 'jordan.patel@example.com', 'active', '2025-06-30'),
+  ('CUS-001', 'Ben Bookstaver', 'ben.bookstaver@example.com', 'active', '2024-02-11'),
+  ('CUS-002', 'Bob Smith', 'bob.smith@example.com', 'active', '2025-06-30'),
   ('CUS-003', 'Alex Kim', 'alex.kim@example.com', 'active', '2025-09-03'),
   ('CUS-004', 'Sam Rivera', 'sam.rivera@example.com', 'active', '2024-05-02'),
   ('CUS-005', 'Priya Nair', 'priya.nair@example.com', 'active', '2025-01-15'),
@@ -18,12 +18,12 @@ insert into accounts.email_history (customer_id, email, valid_from, valid_to) va
   ('CUS-004', 'sam.rivera@example.com', '2026-03-10', null);
 
 insert into orders.orders (order_id, customer_id, email_at_purchase, status, placed_at, shipping_cents) values
-  ('BK-1001', 'CUS-001', 'maya.chen@example.com', 'shipped', '2026-11-26', 499),
-  ('BK-1002', 'CUS-001', 'maya.chen@example.com', 'delivered', '2026-11-14', 0),
-  ('BK-1003', 'CUS-001', 'maya.chen@example.com', 'delivered', '2026-10-14', 499),
-  ('BK-1004', 'CUS-001', 'maya.chen@example.com', 'processing', '2026-12-01', 0),
-  ('BK-2001', 'CUS-002', 'jordan.patel@example.com', 'delivered', '2026-11-21', 0),
-  ('BK-2002', 'CUS-002', 'jordan.patel@example.com', 'shipped', '2026-11-09', 499),
+  ('BK-1001', 'CUS-001', 'ben.bookstaver@example.com', 'shipped', '2026-11-26', 499),
+  ('BK-1002', 'CUS-001', 'ben.bookstaver@example.com', 'delivered', '2026-11-14', 0),
+  ('BK-1003', 'CUS-001', 'ben.bookstaver@example.com', 'delivered', '2026-10-14', 499),
+  ('BK-1004', 'CUS-001', 'ben.bookstaver@example.com', 'processing', '2026-12-01', 0),
+  ('BK-2001', 'CUS-002', 'bob.smith@example.com', 'delivered', '2026-11-21', 0),
+  ('BK-2002', 'CUS-002', 'bob.smith@example.com', 'shipped', '2026-11-09', 499),
   ('BK-3001', 'CUS-003', 'alex.kim@example.com', 'delivered', '2026-11-24', 0),
   ('BK-4001', 'CUS-004', 'samr@example.net', 'delivered', '2025-12-08', 499),
   ('BK-4002', 'CUS-004', 'sam.rivera@example.com', 'shipped', '2026-11-27', 499),
@@ -91,7 +91,7 @@ insert into shipping.tracking_events (shipment_id, occurred_at, code, location, 
   ('SHP-1003', '2026-10-16T14:00:00Z', 'picked_up', 'Columbus, OH', 'Accepted at USPS origin facility'),
   ('SHP-1003', '2026-10-20T15:12:00Z', 'delivered', 'Boulder, CO', 'Delivered, in mailbox'),
   ('SHP-2001', '2026-11-22T13:30:00Z', 'picked_up', 'Columbus, OH', 'Picked up by FedEx'),
-  ('SHP-2001', '2026-11-25T19:05:00Z', 'delivered', 'Austin, TX', 'Delivered, signed for by J. PATEL'),
+  ('SHP-2001', '2026-11-25T19:05:00Z', 'delivered', 'Austin, TX', 'Delivered, signed for by B. SMITH'),
   ('SHP-2002', '2026-11-11T14:45:00Z', 'picked_up', 'Columbus, OH', 'Accepted at USPS origin facility'),
   ('SHP-2002', '2026-11-12T23:10:00Z', 'in_transit', 'Indianapolis, IN', 'Arrived at USPS regional facility'),
   ('SHP-2002', '2026-11-14T06:25:00Z', 'in_transit', 'Memphis, TN', 'Departed USPS regional facility'),

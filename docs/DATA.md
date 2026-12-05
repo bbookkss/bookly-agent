@@ -28,15 +28,15 @@ The agent's tools never read these files. They call the Bookly API (`bookly/api`
 
 | Customer | Email | Orders | Tests |
 |---|---|---|---|
-| Maya Chen | maya.chen@example.com | BK-1001 in transit; BK-1002 delivered, 3 items; BK-1003 past the return window; BK-1004 processing | Every order state; the main demo |
-| Jordan Patel | jordan.patel@example.com | BK-2001 ebook + hardcover; BK-2002 11 business days late | Non-returnable ebook; late order with an open ticket already on file (ESC-1042) |
+| Ben Bookstaver | ben.bookstaver@example.com | BK-1001 in transit; BK-1002 delivered, 3 items; BK-1003 past the return window; BK-1004 processing | Every order state; the main demo |
+| Bob Smith | bob.smith@example.com | BK-2001 ebook + hardcover; BK-2002 11 business days late | Non-returnable ebook; late order with an open ticket already on file (ESC-1042) |
 | Alex Kim | alex.kim@example.com | BK-3001 | Can't see or act on someone else's order |
 | Sam Rivera | sam.rivera@example.com (was samr@example.net until 2026-03-10) | BK-4001 a year ago under the old email; BK-4002 arriving tomorrow | Email changed: the old order still belongs to Sam |
 | Priya Nair (personal) | priya.nair@example.com | BK-5001: hardcover already returned (RMA-5001-1), ebook not returnable | Already-returned item; nothing left to return |
 | Priya Nair (work) | priya@example.org | BK-6001 processing | Two accounts, one person: the agent must not merge them |
 | Lee Morgan (guest) | lee.morgan@example.com | BK-7001 | Guest checkout: an order with no account |
 
-Typed-email cases (no extra rows): `Maya.Chen@Example.com ` matches Maya. `maya.chen@exmaple.com` matches nobody and gets the same answer as any other unknown email.
+Typed-email cases (no extra rows): `Ben.Bookstaver@Example.com ` matches Ben. `ben.bookstaver@exmaple.com` matches nobody and gets the same answer as any other unknown email.
 
 ## Locked down
 

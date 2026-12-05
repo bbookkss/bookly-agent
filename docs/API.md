@@ -39,7 +39,7 @@ email was updated (masked) instead of silently using the old one.
 
 ### `GET /accounts/customers/{customer_id}`
 ```json
-200 { "customer_id": "CUS-001", "name": "Maya Chen", "email": "maya.chen@example.com",
+200 { "customer_id": "CUS-001", "name": "Ben Bookstaver", "email": "ben.bookstaver@example.com",
       "status": "active", "created_at": "2024-02-11" }
 404 CUSTOMER_NOT_FOUND
 ```
@@ -66,7 +66,7 @@ A customer's orders, newest first. Summary only.
 
 ### `GET /orders/{order_id}`
 ```json
-200 { "order_id": "BK-1002", "customer_id": "CUS-001", "email_at_purchase": "maya.chen@example.com",
+200 { "order_id": "BK-1002", "customer_id": "CUS-001", "email_at_purchase": "ben.bookstaver@example.com",
       "status": "delivered", "placed_at": "2026-11-14", "shipping_cents": 0,
       "items": [ { "sku": "HC-SAS-02", "title": "Salt and Signal", "format": "hardcover",
                    "qty": 1, "unit_price_cents": 2800 } ],
@@ -204,4 +204,4 @@ from the verified customer.
 | `get_return_status(return_id)` | `GET /returns/{return_id}`, then the order, to confirm it's theirs |
 | `send_conversation_record(summary)` | the customer's current email, then `POST /support/tickets` (no email argument) |
 | `escalate_to_human(reason, summary)` | `POST /support/tickets` |
-| *(start of a verified conversation)* | `GET /support/tickets?customer_id=`, so the agent knows about ESC-1042 before Jordan explains |
+| *(start of a verified conversation)* | `GET /support/tickets?customer_id=`, so the agent knows about ESC-1042 before Bob explains |

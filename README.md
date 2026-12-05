@@ -35,7 +35,7 @@ uv run pytest                                 # 171 tests collected, no API key 
 
 `pytest` collects 171 tests. Ten of those rerun the API contract against Supabase and skip unless `BOOKLY_TEST_DATABASE_URL` is set. The rest don't need a database. How the three eval layers fit together is in [docs/EVALS.md](docs/EVALS.md).
 
-Test customers: `maya.chen@example.com` (BK-1001 to BK-1004), `jordan.patel@example.com` (BK-2001, BK-2002), `samr@example.net` (an old email, BK-4001), `lee.morgan@example.com` (guest checkout, BK-7001). The demo clock is fixed at 2 December 2026.
+Test customers: `ben.bookstaver@example.com` (BK-1001 to BK-1004), `bob.smith@example.com` (BK-2001, BK-2002), `samr@example.net` (an old email, BK-4001), `lee.morgan@example.com` (guest checkout, BK-7001). The demo clock is fixed at 2 December 2026.
 
 ## How it works
 

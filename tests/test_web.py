@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from bookly.backend.local import LocalBackend
 from bookly.web.app import create_web_app
 from tests import fake_llm as F
-from tests.conftest import MAYA
+from tests.conftest import BEN
 
 
 def web(script, passcode=None):
@@ -34,7 +34,7 @@ def test_page_and_api_docs_are_served():
 
 def test_full_return_through_the_web_endpoints():
     client, backend = web([
-        F.tools(("verify_customer", {"email": MAYA, "order_id": "BK-1002"})),
+        F.tools(("verify_customer", {"email": BEN, "order_id": "BK-1002"})),
         F.tools(("check_return_eligibility", {"order_id": "BK-1002", "skus": []})),
         F.tools(("propose_action", {"action": "return", "order_id": "BK-1002", "skus": ["HC-SAS-02"], "reason": "dupe"})),
         F.tools(("confirm_action", {"proposal_id": "P-1"})),  # too early: blocked
@@ -45,7 +45,7 @@ def test_full_return_through_the_web_endpoints():
     chat = client.post("/chat").json()
     assert chat["settings"]["return_window_days"] == 30 and chat["orders"] == []
 
-    r1 = client.post(f"/chat/{chat['chat_id']}/message", json={"text": "return Salt and Signal, maya.chen@example.com BK-1002"}).json()
+    r1 = client.post(f"/chat/{chat['chat_id']}/message", json={"text": "return Salt and Signal, ben.bookstaver@example.com BK-1002"}).json()
     blocked = [e for e in r1["trace"] if e["type"] == "tool_call" and not e["ok"]]
     assert blocked[0]["result"]["error"]["code"] == "AWAITING_CUSTOMER_CONFIRMATION"
     assert r1["outcome"] == "Waiting on customer"
@@ -59,7 +59,7 @@ def test_full_return_through_the_web_endpoints():
 
     # The console can replay a chat that started in the storefront widget.
     h = client.get(f"/chat/{chat['chat_id']}").json()
-    assert [t["text"] for t in h["history"]] == ["return Salt and Signal, maya.chen@example.com BK-1002", "Yes, go ahead"]
+    assert [t["text"] for t in h["history"]] == ["return Salt and Signal, ben.bookstaver@example.com BK-1002", "Yes, go ahead"]
     assert h["settings"]["return_window_days"] == 30 and h["outcome"] == "Resolved"
 
     # Reset puts the data back.
@@ -91,12 +91,12 @@ def test_missing_api_key_is_a_clear_message(monkeypatch):
 def test_streaming_sends_status_lines_then_the_reply():
     import json
     client, _ = web([
-        F.tools(("verify_customer", {"email": MAYA, "order_id": "BK-1002"})),
+        F.tools(("verify_customer", {"email": BEN, "order_id": "BK-1002"})),
         F.tools(("get_order", {"order_id": "BK-1002"})),
         F.text("BK-1002 was delivered on November 20."),
     ])
     chat = client.post("/chat").json()
-    lines = [json.loads(l) for l in client.post(f"/chat/{chat['chat_id']}/stream", json={"text": "status of BK-1002, maya.chen@example.com"}).text.splitlines()]
+    lines = [json.loads(l) for l in client.post(f"/chat/{chat['chat_id']}/stream", json={"text": "status of BK-1002, ben.bookstaver@example.com"}).text.splitlines()]
     labels = [l["label"] for l in lines if l["type"] == "status"]
     assert "Confirming it's you…" in labels and "Looking up BK-1002…" in labels
     assert labels.index("Confirming it's you…") < labels.index("Looking up BK-1002…")
@@ -107,7 +107,7 @@ def test_streaming_sends_status_lines_then_the_reply():
 
 def test_a_teammate_joins_the_same_chat_and_the_bot_stays_quiet():
     client, _ = web([
-        F.tools(("verify_customer", {"email": "jordan.patel@example.com", "order_id": "BK-2002"})),
+        F.tools(("verify_customer", {"email": "bob.smith@example.com", "order_id": "BK-2002"})),
         F.tools(("get_order", {"order_id": "BK-2002"})),
         F.text("Someone will email you within 1 business day."),
         F.text("I'm still here."),
@@ -115,7 +115,7 @@ def test_a_teammate_joins_the_same_chat_and_the_bot_stays_quiet():
     chat = client.post("/chat").json()
     cid = chat["chat_id"]
     r = client.post(f"/chat/{cid}/message", json={
-        "text": "My order still hasn't shown up. jordan.patel@example.com, BK-2002",
+        "text": "My order still hasn't shown up. bob.smith@example.com, BK-2002",
     }).json()
     assert r["state"]["handoff"]["status"] == "waiting"
     assert r["state"]["zip_challenge"] is None
