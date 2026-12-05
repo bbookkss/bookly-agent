@@ -19,8 +19,8 @@ def test_page_and_api_docs_are_served():
     page = client.get("/").text
     assert "Bookly Help" in page             # the storefront with the widget
     assert '<button id="hood-link"' in page  # the menu opens the side panel
-    assert "loaded in full" in page and "/docs/DECISIONS.md" in page
-    assert 'placeholder="5-digit ZIP"' in page
+    assert "loaded in full" in page and 'href=\\"/policies\\"' in page
+    assert "5-digit ZIP" not in page and "/console" not in page.split("<script>")[0]
     assert "Ship a replacement" in page and "note_handoff_choice" in page
     assert "Waiting for a Bookly teammate to join" in page
     assert "data-turn" in page and "renderedUpTo" in page
@@ -118,15 +118,9 @@ def test_a_teammate_joins_the_same_chat_and_the_bot_stays_quiet():
         "text": "My order still hasn't shown up. bob.smith@example.com, BK-2002",
     }).json()
     assert r["state"]["handoff"]["status"] == "waiting"
-    assert r["state"]["zip_challenge"] is None
     assert r["history_length"] == 1
     assert any(rule["id"] == "broken_promise" for rule in r["state"]["fired_rules"])
     assert "replacement" in r["reply"] and "refund" in r["reply"] and r["state"]["handoff"]["offer_resolution"]
-    wrong = client.post(f"/chat/{cid}/message", json={"text": "The shipping ZIP for BK-2002 is 80302"}).json()
-    assert "doesn't match" in wrong["reply"] and "2 tries left" in wrong["reply"]
-    assert wrong["usage"]["model_calls"] == 0 and wrong["history_length"] == 2
-    history = client.get(f"/chat/{cid}").json()["history"]
-    assert sum(1 for t in history if "80302" in t.get("text", "")) == 1
     hello = client.post(f"/chat/{cid}/message", json={"text": "hello?"}).json()
     assert hello["reply"] == "I'm still here." and hello["usage"]["model_calls"] == 1
     assert client.post(f"/chat/{cid}/human-reply", json={"text": "too soon"}).status_code == 409

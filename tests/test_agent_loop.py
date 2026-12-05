@@ -283,41 +283,6 @@ def test_a_written_record_still_sends_after_the_handoff():
     assert "which email" not in r.reply.lower()
 
 
-def test_a_zip_submitted_after_handoff_gets_a_clear_answer():
-    a, llm = make_agent([
-        F.tools(("verify_customer", {"email": BOB, "order_id": "BK-2002"})),
-        F.tools(("get_order", {"order_id": "BK-2002"})),
-        F.text("Someone will email you within 1 business day."),
-        F.text("I'm still here."),
-    ])
-    handed = a.respond("Where is my order? bob.smith@example.com, BK-2002")
-    assert handed.state["handoff"]["status"] == "waiting"
-    assert handed.state["zip_challenge"] is None
-    # 80302 is Ben's ZIP, not Bob's. The customer still gets a straight answer, and the model stays out.
-    wrong = a.respond("The shipping ZIP for BK-2002 is 80302")
-    assert wrong.usage["model_calls"] == 0
-    assert "doesn't match" in wrong.reply and "2 tries left" in wrong.reply
-    assert a.state.zip_challenge is None
-    hello = a.respond("hello?")
-    assert hello.reply == "I'm still here." and hello.usage["model_calls"] == 1
-    match = a.respond("The shipping ZIP for BK-2002 is 78701")
-    assert "matches" in match.reply and "BK-2002" in a.state.postal_verified
-    # The handoff turn is three model calls, hello is one, and neither ZIP called the model.
-    assert len(llm.requests) == 4
-    # Three misses locks the chat. A later correct ZIP is told that, not silently dropped.
-    locked_agent, _ = make_agent([
-        F.tools(("verify_customer", {"email": BOB, "order_id": "BK-2002"})),
-        F.tools(("get_order", {"order_id": "BK-2002"})),
-        F.text("Someone will email you within 1 business day."),
-    ])
-    locked_agent.respond("Where is my order? bob.smith@example.com, BK-2002")
-    assert "2 tries left" in locked_agent.respond("The shipping ZIP for BK-2002 is 11111").reply
-    assert "1 try left" in locked_agent.respond("The shipping ZIP for BK-2002 is 22222").reply
-    assert "no tries left" in locked_agent.respond("The shipping ZIP for BK-2002 is 33333").reply
-    assert "no tries left" in locked_agent.respond("The shipping ZIP for BK-2002 is 78701").reply
-    assert "BK-2002" not in locked_agent.state.postal_verified
-
-
 def test_rule_reasons_quote_the_message_the_count_and_the_open_ticket():
     from datetime import date
 
@@ -362,12 +327,18 @@ def test_rule_reasons_quote_the_message_the_count_and_the_open_ticket():
     assert frustrated[0].id == "sustained_frustration"
     assert "escalation.frustration_turns" in frustrated[0].why
 
+    # An address change is no longer a handoff rule: the secure link handles it.
     address = escalation.evaluate(
         "please change my address", today, selected_order_id=None, open_tickets=[],
         frustration_score=0, created_here=set(),
     )
-    assert address[0].id == "cannot_change_address"
-    assert "shipping address" in address[0].why and "message they just sent" in address[0].found
+    assert not any(hit.id == "cannot_change_address" for hit in address)
+
+    lost = escalation.evaluate(
+        "it never arrived", today, selected_order_id="BK-1002", open_tickets=[],
+        frustration_score=0, created_here=set(), customer_name="Ben", delivered_orders={"BK-1002"},
+    )
+    assert lost[0].id == "delivered_not_received" and "BK-1002" in lost[0].why
 
 
 def test_a_choice_during_the_wait_is_noted_and_actions_are_refused():
@@ -392,20 +363,6 @@ def test_a_choice_during_the_wait_is_noted_and_actions_are_refused():
     a.state.handoff["agent_name"] = "Alex"
     quiet = a.respond("Are you there?")
     assert quiet.usage["model_calls"] == 0 and quiet.reply == ""
-
-
-def test_a_typed_zip_is_checked_before_the_model_replies():
-    a, _ = make_agent([
-        F.tools(("verify_customer", {"email": BEN, "order_id": "BK-1001"})),
-        F.tools(("get_order", {"order_id": "BK-1001"})),
-        F.text("I can share the status now. What's the shipping ZIP?"),
-        F.text("Thanks, that ZIP matches."),
-    ])
-    first = a.respond("Where is BK-1001 and what's the tracking number? ben.bookstaver@example.com")
-    assert "1Z84" not in first.reply and a.state.zip_challenge == "BK-1001"
-    second = a.respond("The shipping ZIP for BK-1001 is 80302")
-    assert any(e["name"] == "confirm_shipping_zip" and e["ok"] for e in events(second, "tool_call"))
-    assert "BK-1001" in a.state.postal_verified
 
 
 def test_trace_shows_the_http_calls_each_tool_made():

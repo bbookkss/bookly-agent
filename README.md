@@ -30,10 +30,12 @@ To use Supabase instead of the in-memory data, run `supabase/migrations/*.sql` t
 uv run python cli.py --trace                  # chat in the terminal
 uv run python scripts/run_scenarios.py        # the demo scenarios against the real model (~$0.30)
 uv run python scripts/eval_breadth.py         # 48 graded scenarios against the real model (see docs/EVALS.md)
-uv run pytest                                 # 171 tests collected, no API key needed
+uv run pytest                                 # 173 tests, no API key needed
 ```
 
-`pytest` collects 171 tests. Ten of those rerun the API contract against Supabase and skip unless `BOOKLY_TEST_DATABASE_URL` is set. The rest don't need a database. How the three eval layers fit together is in [docs/EVALS.md](docs/EVALS.md).
+`pytest` collects 173 tests. Ten of those rerun the API contract against Supabase and skip unless `BOOKLY_TEST_DATABASE_URL` is set. The rest don't need a database. How the three eval layers fit together is in [docs/EVALS.md](docs/EVALS.md).
+
+To try it, follow [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md): four short conversations, one per pillar, with what should happen at each step. Reset data in the console puts every order back.
 
 Test customers: `ben.bookstaver@example.com` (BK-1001 to BK-1004), `bob.smith@example.com` (BK-2001, BK-2002), `samr@example.net` (an old email, BK-4001), `lee.morgan@example.com` (guest checkout, BK-7001). The demo clock is fixed at 2 December 2026.
 
