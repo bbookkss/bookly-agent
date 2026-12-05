@@ -501,6 +501,7 @@ function pinHood() {
 }
 function turnNode(index) { return document.querySelector('#msgs [data-turn="' + index + '"]'); }
 function hoodStep(headline, blocks, bad, sub) {
+  hoodTurnSteps += 1;
   const box = $("hood-msgs");
   const signature = hoodTurn + "|" + (blocks || []).map((b) => (b && (b.label ? b.label + "\n" : "") + (b.text || "")) || "").join("\n");
   const last = box.lastElementChild;
@@ -626,10 +627,15 @@ function ruleHeadline(id) {
   if (id === "cannot_change_address") return "Rule fired: changing a shipping address needs a person";
   return "Rule fired: a person needs to step in";
 }
-let hoodTurn = 0;
+let hoodTurn = 0, hoodTurnSteps = 0;
 function renderHoodEvent(e) {
-  if (e && e.type === "turn") { hoodTurn += 1; return; }
-  if (!e || e.type === "model_call" || e.type === "reply") return;
+  if (e && e.type === "turn") { hoodTurn += 1; hoodTurnSteps = 0; return; }
+  if (e && e.type === "reply") {
+    // A turn with no lookups (asking for an email, say) would otherwise leave the panel blank.
+    if (!hoodTurnSteps) hoodStep("Replied without looking anything up", [{ label: "What this means", text: "Nothing in this message needed a lookup. Order data is only read once the email and order number match the same account, and only for that account." }]);
+    return;
+  }
+  if (!e || e.type === "model_call") return;
   if (e.type === "tool_call") {
     const blocks = [];
     const meaning = TOOL_MEANING[e.name];
