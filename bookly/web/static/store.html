@@ -546,10 +546,10 @@ function toolHeadline(e) {
   if (e.name === "get_order") return "Looked up order " + (order || "the order") + " in Orders";
   if (e.name === "list_orders") return "Listed this customer's orders";
   if (e.name === "track_shipment") return "Looked up tracking for " + (order || "the order");
-  if (e.name === "confirm_shipping_zip") {
-    return result.postal_confirmed
-      ? "The shipping ZIP for " + (order || "the order") + " matched"
-      : "The shipping ZIP for " + (order || "the order") + " didn't match";
+  if (e.name === "send_address_change_link") {
+    return e.ok
+      ? "Emailed a secure link to change the address on " + (order || "the order") + " to the email on the account"
+      : "Didn't send an address link: " + (order || "the order") + " has already shipped";
   }
   if (e.name === "escalate_to_human") return "Asked a teammate to join this chat";
   if (e.name === "note_handoff_choice") {

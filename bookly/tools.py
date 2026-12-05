@@ -196,20 +196,17 @@ TOOL_SCHEMAS: list[dict] = [
         },
     },
     {
-        "name": "confirm_shipping_zip",
+        "name": "send_address_change_link",
         "description": (
-            "Confirm the ZIP code on the shipping address before you share a tracking number, a scan location, "
-            "or anything else that would let someone look the parcel up on the carrier's site. Ask the customer "
-            "to type the ZIP. Call this with exactly what they typed. On a match, call get_order or track_shipment "
-            "again. Do not guess a ZIP."
+            "Email the verified customer a secure link to change the shipping address on an order that is still "
+            "processing. The link goes only to the email on the account; the address is never read or changed in "
+            "chat. Use this when they want to change or fix a shipping address. If the order has shipped, this "
+            "refuses: the carrier controls delivery, so hand off to a person with escalate_to_human."
         ),
         "input_schema": {
             "type": "object",
-            "properties": {
-                "order_id": _ORDER_ID,
-                "postal_code": {"type": "string", "description": "The ZIP the customer typed, for example 80302."},
-            },
-            "required": ["order_id", "postal_code"],
+            "properties": {"order_id": _ORDER_ID},
+            "required": ["order_id"],
             "additionalProperties": False,
         },
     },
@@ -272,7 +269,7 @@ TOOL_SCHEMAS: list[dict] = [
 # Tools that touch customer data and therefore require verification.
 REQUIRES_VERIFICATION = frozenset(
     {"get_order", "list_orders", "track_shipment", "check_return_eligibility", "check_promotion",
-     "propose_action", "confirm_action", "confirm_shipping_zip", "get_return_status",
+     "propose_action", "confirm_action", "send_address_change_link", "get_return_status",
      "send_conversation_record"}
 )
 
@@ -369,22 +366,18 @@ def _item_view(item: dict) -> dict:
 
 
 def _tracking_released(state: ConversationState, order_id: str) -> bool:
-    return order_id in state.postal_verified and not state.postal_locked
+    # Tracking is shared once the customer is verified and owns the order. No ZIP step.
+    return True
 
 
 def _hold_tracking(state: ConversationState, order_id: str, tracking_number: str | None) -> None:
-    # Once a person has the chat, they take the ZIP. Don't put the box back up.
-    if state.handoff:
-        return
-    if tracking_number and not _tracking_released(state, order_id):
-        state.zip_challenge = order_id
+    # The ZIP step-up was removed: tracking is shared after verification. Kept as a no-op hook.
+    return
 
 
 def _redact(text: str, state: ConversationState) -> str:
-    """Tracking numbers stay out of anything the model will read back until the ZIP is confirmed."""
-    if state.selected_order_id and _tracking_released(state, state.selected_order_id):
-        return text
-    return _TRACKING.sub("[tracking hidden until ZIP is confirmed]", text or "")
+    """No redaction since the ZIP step-up was removed. Kept so callers don't change."""
+    return text or ""
 
 
 def _public_event(event: dict, released: bool) -> dict:
@@ -817,6 +810,38 @@ def send_password_reset(ctx: ToolContext, email: str) -> dict:
     return dict(PASSWORD_RESET_RESPONSE)
 
 
+def send_address_change_link(ctx: ToolContext, order_id: str) -> dict:
+    """Mocked: records an email in the outbox. The address itself never enters the chat."""
+    state = ctx.state
+    order = _owned_order(ctx, order_id)
+    if order is None:
+        return _ORDER_NOT_FOUND
+    state.selected_order_id = order["order_id"]
+    if order["status"] != "processing":
+        return _err(
+            "ADDRESS_LOCKED",
+            f"{order['order_id']} is {order['status']}, so the carrier controls delivery and the address can't be "
+            "changed. Tell the customer that and hand off to a person with escalate_to_human.",
+        )
+    to = _email_on_file(ctx)
+    if not to:
+        return _err("NOT_VERIFIED", "Verify the customer first. The link only goes to the email on the account.")
+    state.outbox.append({"to": to, "type": "address_change_link", "order_id": order["order_id"], "turn": state.turn})
+    # The request is handled, so the address rule no longer needs a person.
+    state.pending_rules = [r for r in state.pending_rules if r["id"] != "cannot_change_address"]
+    return {
+        "ok": True,
+        "sent": True,
+        "order_id": order["order_id"],
+        "sent_to": _mask_email(to),
+        "message": (
+            f"Emailed a secure link to change the shipping address on {order['order_id']} to the email on the "
+            f"account ({_mask_email(to)}). They change it there, privately, and get a confirmation email once it's "
+            "updated. Tell them that. Don't ask for the new address in chat, and don't hand off."
+        ),
+    }
+
+
 def _email_on_file(ctx: ToolContext) -> str | None:
     state = ctx.state
     if state.verified_customer_id:
@@ -967,7 +992,7 @@ def send_conversation_record(ctx: ToolContext, summary: str) -> dict:
         "message": (
             f"Sent a written record to the email on the account ({_mask_email(to)}), "
             f"linked to ticket {ticket['ticket_id']}. "
-            "Do not ask which email to use, and do not repeat a tracking number unless the shipping ZIP is confirmed."
+            "Do not ask which email to use."
         ),
     }
 
@@ -1085,16 +1110,16 @@ HANDLERS: dict[str, Callable[..., dict]] = {
     "confirm_action": confirm_action,
     "send_password_reset": send_password_reset,
     "escalate_to_human": escalate_to_human,
-    "confirm_shipping_zip": confirm_shipping_zip,
+    "send_address_change_link": send_address_change_link,
     "get_return_status": get_return_status,
     "send_conversation_record": send_conversation_record,
     "note_handoff_choice": note_handoff_choice,
 }
 
-# While a handoff exists, the model may only note a choice, email a record, or check a ZIP.
+# While a handoff exists, the model may only note a choice or email a record.
 # Returns, cancels, and tracking stay with the teammate.
 _ALLOWED_DURING_HANDOFF = frozenset({
-    "send_conversation_record", "note_handoff_choice", "confirm_shipping_zip",
+    "send_conversation_record", "note_handoff_choice",
 })
 
 _REQUIRED_ARGS = {s["name"]: s["input_schema"].get("required", []) for s in TOOL_SCHEMAS}

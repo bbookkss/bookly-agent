@@ -10,7 +10,7 @@ Orders usually ship within 2 business days. Each order shows an estimated delive
 If an order is {{late_threshold_business_days}} or more business days past its estimated delivery date, support will open a trace with the carrier and a person on the team will follow up. Before that point, the order is still in transit and tracking is the best place to check.
 
 ## Track an order
-Tracking numbers appear on the order once it ships. Support can look up an order's status after confirming the email on the account and the order number. The tracking number and the cities a parcel scanned in are shown only after you confirm the ZIP code on the shipping address. Status, the carrier, and the dates don't need that extra step.
+Tracking numbers appear on the order once it ships. Support can share an order's status, carrier, dates and tracking number after confirming the email on the account and the order number.
 
 ## Shipping address
-Support can't change the shipping address on an order that has already shipped. A person on the team takes that request.
+While an order is still processing, support can email a secure link to the email on the account, where you can change the shipping address privately. You'll get a confirmation email once it's updated. Once an order has shipped, the carrier controls delivery, so a person on the team takes that request.

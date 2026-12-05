@@ -335,6 +335,8 @@ class Agent:
         return None
 
     def _maybe_zip(self, text: str, trace: list[dict]) -> dict | None:
+        # The ZIP step-up was removed. Address changes go through an emailed link instead.
+        return None
         target = self._zip_target(text)
         if not target:
             return None

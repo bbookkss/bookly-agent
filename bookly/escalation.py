@@ -187,10 +187,12 @@ def instruction(hits: list[RuleHit], verified: bool) -> str:
     lines = ["Escalation rules fired:"]
     lines += [f"- {h.id}: {h.why}" for h in hits]
     ids = {h.id for h in hits}
-    if ids <= {"cannot_change_address"} and not verified:
+    if ids <= {"cannot_change_address"}:
         lines.append(
-            "You cannot change a shipping address. If you don't yet have the email and an order number, "
-            "ask for both, verify, then call escalate_to_human. Do not tell them you changed it."
+            "Never take or change an address in chat. If they aren't verified yet, ask for the email and an "
+            "order number, and verify. If the order is still processing, call send_address_change_link: it emails "
+            "a secure link to the email on the account, and no handoff is needed. If it has shipped, the carrier "
+            "controls delivery: call escalate_to_human. Do not tell them you changed it."
         )
     else:
         lines.append(
