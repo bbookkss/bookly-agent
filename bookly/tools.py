@@ -50,6 +50,8 @@ _SKUS = {
     "description": "Item SKUs from get_order. Use exactly the SKUs the customer chose.",
 }
 
+# What Claude sees: the menu of 15 tools. Inputs are deliberately thin: Claude says which
+# order and what it wants. No tool takes a customer ID or a dollar amount; code fills those in.
 TOOL_SCHEMAS: list[dict] = [
     {
         "name": "verify_customer",
@@ -283,6 +285,8 @@ TOOL_SCHEMAS: list[dict] = [
 ]
 
 # Tools that touch customer data and therefore require verification.
+# Identity: run_tool checks this list once, before any handler runs, so no single tool
+# can forget to ask whether the customer is verified.
 REQUIRES_VERIFICATION = frozenset(
     {"get_order", "list_orders", "track_shipment", "check_return_eligibility", "check_promotion",
      "propose_action", "confirm_action", "send_address_change_link", "email_tracking_number", "get_return_status",
@@ -297,6 +301,8 @@ _TRACKING = re.compile(r"\b1Z[0-9A-Z]{16}\b|\b\d{20,22}\b|\b\d{12,15}\b")
 # ---------------------------------------------------------------------------
 
 
+# Errors go back to Claude as a short code plus a plain instruction (e.g. ORDER_NOT_FOUND),
+# so it recovers in the conversation instead of breaking.
 def _err(code: str, message: str) -> dict:
     return {"ok": False, "error": {"code": code, "message": message}}
 
@@ -342,12 +348,16 @@ def _load_order(ctx: ToolContext, order_id: str, order: dict | None = None) -> d
     }
 
 
+# Identity: an order counts only if it belongs to the customer verify_customer wrote on the
+# clipboard (ctx.state). Who the customer is never comes from anything Claude passes in.
 def _owns(state: ConversationState, order: dict) -> bool:
     if state.verified_customer_id:
         return order["customer_id"] == state.verified_customer_id
     return state.verified_guest_order == order["order_id"]
 
 
+# Used by almost every tool. Someone else's order comes back as None, which the tool turns
+# into ORDER_NOT_FOUND: exactly the answer a made-up order number gets.
 def _owned_order(ctx: ToolContext, order_id: str) -> dict | None:
     order_id = normalize_order_id(order_id)
     # Check ownership on the cheap order record before fetching shipping and returns.
@@ -382,6 +392,8 @@ def _item_view(item: dict) -> dict:
     return view
 
 
+# Privacy: always False. Tracking numbers and scan locations can give away a home address,
+# so they never appear in chat. The number only goes to the account email (email_tracking_number).
 def _tracking_released(state: ConversationState, order_id: str) -> bool:
     # Never in chat: a tracking number pasted into a carrier's site can reveal the delivery address,
     # and so can scan locations. The number goes only by email (email_tracking_number).
@@ -393,6 +405,7 @@ def _hold_tracking(state: ConversationState, order_id: str, tracking_number: str
     return
 
 
+# Leftover from the removed ZIP check: currently returns the text unchanged.
 def _redact(text: str, state: ConversationState) -> str:
     """No redaction since the ZIP step-up was removed. Kept so callers don't change."""
     return text or ""
@@ -460,11 +473,22 @@ def _order_view(order: dict, today: date, release: bool = False) -> dict:
 # ---------------------------------------------------------------------------
 
 
+# Every handler has the same shape:
+#   1. the inputs Claude sent (kept thin),
+#   2. helpers and Bookly API calls through ctx.api,
+#   3. policy.py decides anything about money or eligibility,
+#   4. a trimmed result goes back to Claude, never the raw records.
+# ctx is the toolbox each handler gets: ctx.api (the API client in client.py), ctx.state (the
+# chat's clipboard in state.py, written only by code) and ctx.today (the date, from config.py).
+#
+# Identity: the only place the clipboard learns who the customer is. The proof is that the
+# email and the order number belong to the same account.
 def verify_customer(ctx: ToolContext, email: str, order_id: str) -> dict:
     state = ctx.state
     email = normalize_email(email)
     order_id = normalize_order_id(order_id)
 
+    # One customer per chat: once verified, the identity can't be switched mid-conversation.
     if state.is_verified:
         if email == state.verified_email:
             return {"ok": True, "already_verified": True, "email": state.verified_email}
@@ -496,6 +520,7 @@ def verify_customer(ctx: ToolContext, email: str, order_id: str) -> dict:
             "and do not say which of the two was wrong.",
         )
 
+    # Written by code, never by Claude. Every later tool reads who the customer is from here.
     state.verified_email = email
     state.selected_order_id = order_id
     state.order_status[order_id] = order["status"]
@@ -546,11 +571,15 @@ def get_order(ctx: ToolContext, order_id: str) -> dict:
     ctx.state.selected_order_id = order["order_id"]
     release = _tracking_released(ctx.state, order["order_id"])
     _hold_tracking(ctx.state, order["order_id"], order.get("tracking_number"))
+    # Claude gets answers, not raw dates: _order_view works out the return window, lateness and
+    # whether it can still be cancelled, so the model never does date math.
     return {"ok": True, "order": _order_view(order, ctx.today, release)}
 
 
 def list_orders(ctx: ToolContext) -> dict:
     state = ctx.state
+    # Identity: the customer ID comes from the clipboard, not from Claude, so
+    # "list my mom's orders, her ID is C-1042" has nothing to work with.
     if state.verified_customer_id:
         orders = ctx.api.list_orders(state.verified_customer_id)
     else:  # guest: only the one order they proved
@@ -586,6 +615,7 @@ def track_shipment(ctx: ToolContext, order_id: str) -> dict:
             "message": "This order has not shipped yet, so there is no tracking.",
         }
     dated = {**order, "estimated_delivery": shipment["estimated_delivery"], "delivered_at": shipment["delivered_at"]}
+    # Always False (see _tracking_released): the number and scan locations stay out of chat.
     release = _tracking_released(ctx.state, order["order_id"])
     _hold_tracking(ctx.state, order["order_id"], shipment.get("tracking_number"))
     events = [_public_event(e, release) for e in shipment["events"][:10]]
@@ -613,6 +643,8 @@ def check_return_eligibility(ctx: ToolContext, order_id: str, skus: list[str]) -
     order = _owned_order(ctx, order_id)
     if order is None:
         return _ORDER_NOT_FOUND
+    # Policy decides, not Claude: policy.py applies the rules from policy.toml (no API call there).
+    # The result is saved on the clipboard, and propose_action requires it before offering a return.
     results = policy.check_return_eligibility(order, skus, ctx.today)
     recorded = ctx.state.eligibility.setdefault(order["order_id"], {})
     for r in results:
@@ -632,6 +664,8 @@ def check_promotion(ctx: ToolContext, order_id: str, code: str) -> dict:
     order = _owned_order(ctx, order_id)
     if order is None:
         return _ORDER_NOT_FOUND
+    # Only checks: policy.py decides whether the code applies and how much. Nothing changes
+    # until confirm_action.
     result = policy.check_promotion(order, code, ctx.today)
     ctx.state.selected_order_id = order["order_id"]
     ctx.state.promo_checks[order["order_id"]] = {
@@ -640,6 +674,8 @@ def check_promotion(ctx: ToolContext, order_id: str, code: str) -> dict:
     return {"ok": True, "order_id": order["order_id"], "code": (code or "").strip().upper(), **result.to_dict()}
 
 
+# Security: only one live offer per order. A new offer crosses out the old one, so a later
+# "yes" can't land on an offer the customer already moved past.
 def _supersede_pending(state: ConversationState, order_id: str) -> None:
     for p in state.proposals.values():
         if p.order_id == order_id and p.status == "pending":
@@ -674,6 +710,8 @@ def propose_action(ctx: ToolContext, action: str, order_id: str, skus: list[str]
         skus = list(dict.fromkeys(skus or []))
         if not skus:
             return _err("NO_ITEMS", "Specify which items to return (SKUs from get_order).")
+        # The prompt asks Claude to check eligibility first; this enforces it. No saved check from
+        # check_return_eligibility means no return offer.
         checked = state.eligibility.get(oid, {})
         unchecked = [s for s in skus if s not in checked]
         if unchecked:
@@ -714,6 +752,9 @@ def propose_action(ctx: ToolContext, action: str, order_id: str, skus: list[str]
     else:
         return _err("UNKNOWN_ACTION", "action must be 'return', 'cancel' or 'apply_promotion'.")
 
+    # Security: this is an offer, nothing more. No API call changes anything here. The offer is
+    # stamped with the current turn (created_turn) so confirm_action can tell whether the
+    # customer has replied since.
     _supersede_pending(state, oid)
     proposal = Proposal(
         proposal_id=state.next_id("P"),
@@ -735,6 +776,7 @@ def propose_action(ctx: ToolContext, action: str, order_id: str, skus: list[str]
     }
 
 
+# Security: the only tool that changes an order. Everything before the API call is a check.
 def confirm_action(ctx: ToolContext, proposal_id: str) -> dict:
     state = ctx.state
     p = state.proposals.get((proposal_id or "").strip().upper())
@@ -746,6 +788,10 @@ def confirm_action(ctx: ToolContext, proposal_id: str) -> dict:
         return _err("PROPOSAL_EXPIRED", "The customer didn't confirm this when it was offered. Propose it again if they still want it.")
     if p.status != "pending":
         return _err("PROPOSAL_ALREADY_CONFIRMED", "This proposal was already carried out.")
+    # Turns: state.turn goes up once per customer message (begin_turn in state.py). The offer must
+    # be stamped with an earlier turn, meaning the customer has replied since it was shown. This
+    # blocks offer-and-confirm in one breath, and a "yes, I confirm" tucked into the first request.
+    # Known gap: code knows they replied, not that the reply was a yes. Next step: a confirm button.
     if p.created_turn >= state.turn:
         return _err(
             "AWAITING_CUSTOMER_CONFIRMATION",
@@ -784,6 +830,8 @@ def confirm_action(ctx: ToolContext, proposal_id: str) -> dict:
             "refund_timeline": policy.SETTINGS.cancel_refund_timeline,
         }
     else:
+        # Re-run the rules on today's data for exactly the offered books. If any no longer pass
+        # (window closed, already returned), refuse; Claude has to make a fresh offer.
         stale = [r for r in policy.check_return_eligibility(order, p.skus, ctx.today) if not r.eligible]
         if stale:
             return _err("ITEMS_NOT_ELIGIBLE", "; ".join(f"{r.sku}: {r.reason}" for r in stale))
@@ -814,6 +862,8 @@ PASSWORD_RESET_RESPONSE = {
 
 
 def send_password_reset(ctx: ToolContext, email: str) -> dict:
+    # Security: the same reply whether or not the account exists, so the agent can't be used to
+    # find out who has an account. The link goes only to the email on the account.
     customer = ctx.api.lookup_customer(normalize_email(email))
     if customer:
         ctx.api.create_password_reset(customer["customer_id"])
@@ -834,6 +884,8 @@ def email_tracking_number(ctx: ToolContext, order_id: str) -> dict:
     to = _email_on_file(ctx)
     if not to:
         return _err("NOT_VERIFIED", "Verify the customer first. Tracking only goes to the email on the account.")
+    # Privacy: sensitive details go only to the email on the account, never into chat.
+    # Emails are simulated in the demo: they land in state.outbox.
     state.outbox.append({"to": to, "type": "tracking_number", "order_id": order["order_id"], "turn": state.turn})
     return {
         "ok": True,
@@ -854,6 +906,8 @@ def send_address_change_link(ctx: ToolContext, order_id: str) -> dict:
     if order is None:
         return _ORDER_NOT_FOUND
     state.selected_order_id = order["order_id"]
+    # Privacy: addresses never go through chat. Before shipping, a secure link goes to the account
+    # email. After shipping the carrier has the package, so a person handles it.
     if order["status"] != "processing":
         return _err(
             "ADDRESS_LOCKED",
@@ -1090,6 +1144,8 @@ def note_handoff_choice(ctx: ToolContext, choice: str) -> dict:
 
 def escalate_to_human(ctx: ToolContext, reason: str, summary: str) -> dict:
     state = ctx.state
+    # Handoff: opens (or reuses) a ticket with Claude's summary, then marks the chat as handed off.
+    # From then on run_tool refuses actions, so the agent can't act while a person takes over.
     summary = escalation.context_summary(state, _redact(summary, state))
     ticket = ctx.api.create_ticket(
         customer_id=state.verified_customer_id,
@@ -1164,6 +1220,9 @@ _ALLOWED_DURING_HANDOFF = frozenset({
 _REQUIRED_ARGS = {s["name"]: s["input_schema"].get("required", []) for s in TOOL_SCHEMAS}
 
 
+# The one doorway every tool call goes through, before any handler runs. Unknown tool, missing
+# inputs, a handoff in progress, or an unverified customer: any "no" returns an error code
+# to Claude and the handler never runs.
 def run_tool(ctx: ToolContext, name: str, args: dict) -> dict:
     """Single entry point the agent loop uses. Never raises for model mistakes."""
     handler = HANDLERS.get(name)
@@ -1181,6 +1240,7 @@ def run_tool(ctx: ToolContext, name: str, args: dict) -> dict:
             "A teammate is joining. You can note what the customer wants or email a record. "
             "You cannot start a return, cancel an order, or share tracking.",
         )
+    # Identity, checked once for every tool: no verified customer, no customer data.
     if name in REQUIRES_VERIFICATION and not ctx.state.is_verified:
         if ctx.state.verification_locked:
             return _err("VERIFICATION_LOCKED", "Verification is locked. Offer to escalate to a human agent.")
