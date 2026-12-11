@@ -16,6 +16,13 @@ from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 from pathlib import Path
 
+# How the 30 gets from policy.toml into the code, in four steps:
+#   1. POLICY_PATH (just below) is the file's address: "policy.toml, in the same folder as me".
+#      __file__ is policy.py itself, and .parent is the bookly/ folder it sits in.
+#   2. PolicySettings.load (line 135) opens that file and turns its text into a dictionary.
+#   3. from_dict (line 68) copies each value into one settings object and checks it's safe.
+#   4. SETTINGS = ... (line 166) runs all of that once, when this file is first imported.
+# From then on every rule just reads SETTINGS. SETTINGS.return_window_days is the 30.
 POLICY_PATH = Path(__file__).parent / "policy.toml"
 KNOWN_FORMATS = frozenset({"hardcover", "paperback", "ebook", "audiobook"})
 # System fact, not a CX setting: once a parcel ships, the warehouse can't pull it back.
@@ -55,11 +62,14 @@ class PolicySettings:
     ask_for_human: tuple[str, ...]
     frustration_phrases: tuple[str, ...]
 
+    # Step 3. "raw" is policy.toml as a dictionary, so raw["returns"]["window_days"] is the 30 from
+    # the [returns] section. "cls" just means "this class" (PolicySettings), so cls(...) builds the object.
     @classmethod
     def from_dict(cls, raw: dict) -> "PolicySettings":
         """Parse and validate. CX can change values, but only within limits code considers safe."""
         try:
             s = cls(
+                # [returns] window_days = 30 in policy.toml lands here.
                 return_window_days=raw["returns"]["window_days"],
                 non_returnable_formats=frozenset(raw["returns"]["non_returnable_formats"]),
                 return_refund_timeline=raw["returns"]["refund_timeline"],
@@ -79,9 +89,13 @@ class PolicySettings:
                 ask_for_human=_phrases("escalation.ask_for_human", raw["escalation"]["ask_for_human"]),
                 frustration_phrases=_phrases("escalation.frustration", raw["escalation"]["frustration"]),
             )
+        # A setting missing from policy.toml stops loading with a clear message instead of guessing.
         except KeyError as e:
             raise PolicyConfigError(f"policy.toml is missing setting {e}") from None
 
+        # The safety rails. Each number has to be a whole number inside a range engineering picked:
+        # bounded_int("returns.window_days", ..., 0, 365) means 0 to 365 days. A 900 or a -5 typed into
+        # policy.toml fails right here, so a typo never reaches a customer.
         def bounded_int(name: str, value, lo: int, hi: int) -> None:
             if type(value) is not int or not lo <= value <= hi:
                 raise PolicyConfigError(f"{name} must be a whole number from {lo} to {hi}, got {value!r}")
@@ -115,10 +129,13 @@ class PolicySettings:
                 raise PolicyConfigError(f"{name} must be non-empty text")
         return s
 
+    # Step 2. Read policy.toml as text (path.read_text), let tomllib turn that text into a dictionary
+    # (tomllib.loads), then hand the dictionary to from_dict above to check it and build the settings.
     @classmethod
     def load(cls, path: Path = POLICY_PATH) -> "PolicySettings":
         return cls.from_dict(tomllib.loads(path.read_text()))
 
+    # The same values as text, for the help pages: knowledge.py swaps {{return_window_days}} for "30".
     def template_values(self) -> dict[str, str]:
         """Values the knowledge docs can reference as {{name}}."""
         return {
@@ -141,7 +158,9 @@ class PolicySettings:
         }
 
 
-# Change policy.toml and start a new chat: the web app calls reload_settings (line 291), so
+# Step 4. This line runs once, the moment Python first imports policy.py (when the app starts).
+# SETTINGS is the one shared copy every rule reads, here and in tools.py (as policy.SETTINGS).
+# Change policy.toml and start a new chat: the web app calls reload_settings (line 313), so
 # the help pages and the rules both pick up the new number. No deploy.
 # Loaded once at startup; a bad edit fails loudly here instead of mid-conversation.
 SETTINGS = PolicySettings.load()
@@ -200,6 +219,7 @@ def order_total_cents(order: dict) -> int:
 
 def return_deadline(order: dict) -> date | None:
     delivered = parse_date(order.get("delivered_at"))
+    # Here's the 30 in use: the delivery date plus SETTINGS.return_window_days.
     return delivered + timedelta(days=SETTINGS.return_window_days) if delivered else None
 
 
@@ -288,6 +308,8 @@ def is_significantly_late(order: dict, today: date) -> bool:
     return business_days_late(order, today) >= SETTINGS.late_threshold_business_days
 
 
+# Called by the web app on every new chat (web/app.py, new_chat). It re-reads policy.toml and swaps in
+# a fresh SETTINGS. If the edit is bad it raises, and the old values stay in force.
 def reload_settings() -> PolicySettings:
     """Re-read policy.toml (the demo calls this on every new chat). A bad edit raises
     PolicyConfigError and the previous values stay in force."""
