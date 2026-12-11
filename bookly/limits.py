@@ -18,6 +18,7 @@ def _int(name: str, default: int) -> int:
 
 
 # Model calls allowed inside one customer turn (each round of tool use is one call).
+# Enforced in agent.py: the loop cap (line 313), and the message and chat limits (line 235).
 MAX_MODEL_CALLS_PER_TURN = _int("BOOKLY_MAX_MODEL_CALLS", 8)
 # Output cap per model call, including thinking. Generous so replies never cut off mid-sentence.
 MAX_TOKENS = _int("BOOKLY_MAX_TOKENS", 16000)

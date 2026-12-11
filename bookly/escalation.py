@@ -84,6 +84,14 @@ def _overdue(ticket: dict, today: date) -> int:
     return policy.business_days_between(opened, today)
 
 
+# The five handoff rules, all plain code. agent.py runs them on every message, before Claude reads it
+# (line 297) and again after every round of tools (line 351):
+#   1. asked_for_human ........ they asked for a person (phrases in policy.toml)
+#   2. sustained_frustration .. frustrated in too many messages (frustration_turns in policy.toml)
+#   3. delivered_not_received . the order says delivered, they say it never came
+#   4. broken_promise ......... an open ticket on this order is past the follow-up SLA
+#   5. repeat_contact ......... they're back about an open ticket
+# Claude is told to hand off. If it doesn't, agent.py does it anyway (line 384).
 def evaluate(
     text: str,
     today: date,
@@ -105,6 +113,7 @@ def evaluate(
         mentioned.add(selected_order_id)
     whose = _whose(customer_name)
 
+    # Rule 1.
     for phrase in s.ask_for_human:
         if phrase in low:
             hits.append(RuleHit(
@@ -115,6 +124,7 @@ def evaluate(
             ))
             break
 
+    # Rule 2.
     if frustration_score >= s.frustration_turns:
         hits.append(RuleHit(
             "sustained_frustration",
@@ -124,6 +134,7 @@ def evaluate(
             found="Counted from the frustrated messages in this chat.",
         ))
 
+    # Rule 3.
     # The record says delivered, the customer says it never came. That's either a package lost or taken
     # after delivery, or a claim that isn't true. Either way a person checks before anything is refunded.
     disputed = sorted((mentioned | ({selected_order_id} if selected_order_id else set())) & (delivered_orders or set()))
@@ -138,6 +149,7 @@ def evaluate(
             found="The order record says delivered. Their message says it never came.",
         ))
 
+    # Rules 4 and 5: open tickets from the customer's history, saved on the clipboard at verification.
     for ticket in open_tickets:
         if ticket.get("status") != "open":
             continue

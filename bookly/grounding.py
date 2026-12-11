@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+# What counts as a checkable fact: BK- (order), RMA- (return) and ESC- (ticket) numbers, and
+# dollar amounts. Everything else in a reply is left to the prompt and the evals.
 _ID = re.compile(r"\b(?:BK|RMA|ESC)-[\dA-Z-]*\d\b", re.IGNORECASE)
 _MONEY = re.compile(r"\$\s?(\d{1,3}(?:,\d{3})*|\d+)(?:\.(\d{2}))?")
 
@@ -42,11 +44,16 @@ class GroundingResult:
         return {"ok": self.ok, "unsupported": self.unsupported_ids + self.unsupported_amounts, "checked": self.checked}
 
 
+# Called from agent.py (line 368) on every draft reply. "sources" is the pile: the help
+# pages, everything the customer typed, and every tool result. Anything in the reply that isn't in
+# the pile sends the draft back for one rewrite. It guards against made-up numbers, not typos: a
+# wrong order number the customer typed is in the pile, so it passes (and the tools reject it).
 def check(reply: str, sources: list[str]) -> GroundingResult:
     """sources: every text the agent was allowed to draw facts from."""
     corpus = "\n".join(sources)
     seen_ids, seen_amounts = extract_ids(corpus), extract_amounts(corpus)
     reply_ids, reply_amounts = extract_ids(reply), extract_amounts(reply)
+    # The whole check is subtraction: what the reply mentions, minus what the sources contain.
     bad_ids = sorted(reply_ids - seen_ids)
     bad_amounts = sorted(reply_amounts - seen_amounts)
     return GroundingResult(

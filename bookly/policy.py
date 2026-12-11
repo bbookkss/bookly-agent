@@ -32,6 +32,8 @@ def _phrases(name: str, value) -> tuple[str, ...]:
     return tuple(x.strip().lower() for x in value)
 
 
+# Policy decides: every number CX can change, read from policy.toml. CX edits the values, and code
+# checks they're within safe limits (from_dict below), so a typo can't set a 900-day return window.
 @dataclass(frozen=True)
 class PolicySettings:
     return_window_days: int
@@ -139,6 +141,8 @@ class PolicySettings:
         }
 
 
+# Change policy.toml and start a new chat: the web app calls reload_settings (line 291), so
+# the help pages and the rules both pick up the new number. No deploy.
 # Loaded once at startup; a bad edit fails loudly here instead of mid-conversation.
 SETTINGS = PolicySettings.load()
 
@@ -214,6 +218,8 @@ class ItemEligibility:
         return d
 
 
+# Policy decides: return eligibility for one item, checked in a fixed order. Pure code: no API call,
+# no model. tools.py check_return_eligibility calls this and saves the answer on the clipboard.
 def check_item_return(order: dict, sku: str, today: date) -> ItemEligibility:
     item = next((i for i in order["items"] if i["sku"] == sku), None)
 
@@ -256,6 +262,7 @@ class CancelCheck:
     refund_cents: int
 
 
+# Policy decides: only orders that haven't shipped can be cancelled.
 def check_cancellation(order: dict) -> CancelCheck:
     if order["status"] in CANCELLABLE_STATUSES:
         return CancelCheck(True, "Order has not shipped yet and can be cancelled.", order_total_cents(order))
@@ -320,6 +327,8 @@ class PromoCheck:
         }
 
 
+# Policy decides: can the current promo code be added to this order after purchase? Every limit
+# here comes from policy.toml.
 def check_promotion(order: dict, code: str, today: date) -> PromoCheck:
     """Can this promotion be applied to this order after purchase? Pure function; values from policy.toml."""
     s = SETTINGS
@@ -355,6 +364,8 @@ def _long_date(d: date) -> str:
     return f"{d.strftime('%B')} {d.day}, {d.year}"
 
 
+# Panel: the "Rules it applied" line. agent.py attaches these to each tool call (line 766).
+# Claude never reads policy.toml; it only sees each tool's answer.
 def reads_for_tool(name: str) -> list[dict]:
     """policy.toml values a tool's code actually reads. The trace shows these; the model does not retrieve them."""
     s = SETTINGS

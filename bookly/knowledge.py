@@ -48,6 +48,8 @@ class Doc:
         return out
 
 
+# One source of truth: {{return_window_days}} in a help page becomes the same number policy.py
+# enforces, because both read policy.toml. A misspelled placeholder fails loudly, never reaching a customer.
 def render(text: str, values: dict[str, str]) -> str:
     def sub(m: re.Match) -> str:
         key = m.group(1)
@@ -58,6 +60,7 @@ def render(text: str, values: dict[str, str]) -> str:
     return _PLACEHOLDER.sub(sub, text)
 
 
+# Reads every .md in a folder (knowledge/ or procedures/) and fills in the policy numbers.
 def _load_dir(path: Path) -> list[Doc]:
     values = policy.SETTINGS.template_values()
     docs = []
@@ -76,6 +79,9 @@ def all_knowledge() -> list[Doc]:
     return _load_dir(KNOWLEDGE_DIR)
 
 
+# Talking point: this ignores the question and returns every doc. The help pages plus the playbooks
+# are about 2,500 words, so they fit in the prompt and stay cached. With hundreds of articles, search
+# (RAG) would go inside this one function and nothing else would change.
 def load_knowledge(question: str | None = None) -> list[Doc]:
     """What the agent gets to read. Full context: every doc, every time, regardless of the question."""
     return all_knowledge()

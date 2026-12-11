@@ -12,6 +12,8 @@ from datetime import date
 
 from bookly.knowledge import Doc, load_knowledge, load_procedures
 
+# Engineering-owned ground rules. Short on purpose: the real guardrails are in code (tools.py), so
+# these lines shape how Claude talks and recovers, not what it's allowed to do.
 CORE = """You are Bookly's customer support agent, chatting with a customer on bookly.com. Bookly is an online bookstore.
 
 How your tools work:
@@ -29,6 +31,8 @@ def _section(title: str, docs: list[Doc]) -> str:
     return f"<{title}>\n{body}\n</{title}>"
 
 
+# Called once per chat from agent.py (line 165). The order never changes, so the prompt is
+# byte-identical on every call and stays cached.
 def build_system_prompt(today: date) -> str:
     """Deterministic: same inputs, same bytes. today is the fixed demo clock, so it doesn't break caching."""
     return "\n\n".join(
